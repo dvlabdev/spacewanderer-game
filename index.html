@@ -13,10 +13,24 @@ canvas{display:block;width:100vw;height:100vh}
 <canvas id="c"></canvas>
 <script>
 'use strict';
+// ===== src/engine/core.js =====
 // =====================================================================
-//  SPACE WANDERER - Chapter 1: The Shipwreck of Verdalis
-//  One file, no assets: everything is drawn in code on a canvas.
+//  SPACE WANDERER engine - core: canvas, math, random, audio, registries
+//  Everything in src/engine is shared by all planets. Planet files in
+//  src/planets only *describe* a planet (data + small story scripts).
 // =====================================================================
+
+// Registries that engine and planet files fill in.
+const SW = window.SW = {
+  planets: [],   // SW.planet({...}) adds one; order = episode order
+  art: {},       // scenery / prop painters:  SW.art.tree = { draw(d), k: collider factor }
+  looks: {},     // character painters:       SW.looks.blib = (ent, x, y, sc, opts) => {}
+  acc: {},       // accessories for blibs:    SW.acc.elder = (b, w) => {}  (b = bounce, w = wobble)
+  gadgets: {},   // gadgets that carry over between planets (see gadgets.js)
+  planet(def) { SW.planets.push(def); return def; },
+};
+
+// ---------------------------------------------------------------- canvas
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let VW = 0, VH = 0, DPR = 1, ZOOM = 1;
 function resize() {
@@ -27,22 +41,30 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-const WW = 3000, WH = 2200, OL = '#2b2340', TAU = Math.PI * 2;
+const OL = '#2b2340', TAU = Math.PI * 2;
 const FONT = "'Trebuchet MS','Segoe UI',Verdana,sans-serif";
 const font = (s, w = 'bold') => (ctx.font = `${w} ${s}px ${FONT}`);
-let seed = 7;
-function rnd() { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+
+// ---------------------------------------------------------------- math & random
+// rnd() is seeded while a world is generated (same planet = same layout), Math.random otherwise.
+let rnd = Math.random;
+function seedRng(seed) {
+  let s = seed | 0;
+  rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
 const R = (a, b) => a + rnd() * (b - a);
 const dist = (a, b, c, d) => Math.hypot(a - c, b - d);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const pick = a => a[Math.random() * a.length | 0];
+const spick = a => a[rnd() * a.length | 0];
+const listify = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 function shade(hex, k) { // k>0 lighter, k<0 darker
-  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255;
   const f = c => Math.round(k > 0 ? c + (255 - c) * k : c * (1 + k));
   return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
-// ---------------------------------------------------------------- audio
+// ---------------------------------------------------------------- audio (all synthesized)
 let AC = null, muted = false;
 function initAudio() { if (AC) return; try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
 function tone(f, d, type = 'sine', v = .15, f2 = 0, delay = 0) {
@@ -70,643 +92,51 @@ const SFX = {
   launch: () => { noise(3.5, .35, 1100); tone(70, 3.5, 'sawtooth', .07, 500); },
   squeak: () => tone(900, .12, 'sine', .12, 1500),
   nope: () => tone(220, .15, 'square', .05, 160),
+  zap: () => { tone(220, .15, 'square', .05, 160); noise(.4, .4, 2500); },
+  hop: () => tone(300, .25, 'sine', .15, 900),
+  land: () => tone(160, .1, 'sine', .15),
 };
 const snd = k => SFX[k] && SFX[k]();
 
-// ---------------------------------------------------------------- world layout
-const P = { crash: { x: 520, y: 1650 }, village: { x: 1550, y: 1000 }, lake: { x: 760, y: 640 },
-  forest: { x: 2480, y: 560 }, crystal: { x: 2300, y: 1620 }, nib: { x: 2780, y: 330 }, grob: { x: 1050, y: 800 } };
-// Krax's camp sits inside a ring-shaped gorge in the crystal fields
-const K = { x: 2620, y: 1820 }, GORGE = 290;
-const KE = (() => { const dx = P.crystal.x - K.x, dy = P.crystal.y - K.y, l = Math.hypot(dx, dy); return { x: dx / l, y: dy / l }; })();
-const kAt = (r, ex = KE.x, ey = KE.y) => ({ x: K.x + ex * r, y: K.y + ey * r });
-const inCamp = (x, y, m = 0) => dist(x, y, K.x, K.y) < GORGE + m;
-const pathPts = [];
-function addPath(a, b, bend) {
-  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
-  const cx = mx - dy / l * bend, cy = my + dx / l * bend, pts = [];
-  for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push({ x: u * u * a.x + 2 * u * t * cx + t * t * b.x, y: u * u * a.y + 2 * u * t * cy + t * t * b.y }); }
-  pathPts.push(pts);
-}
-addPath(P.crash, P.village, -120); addPath(P.village, { x: 1020, y: 830 }, 60);
-addPath(P.village, P.forest, -80); addPath(P.village, P.crystal, 90);
-function nearPath(x, y, d) { for (const ps of pathPts) for (const p of ps) if (Math.abs(p.x - x) < d && Math.abs(p.y - y) < d && dist(p.x, p.y, x, y) < d) return true; return false; }
-
-const lake = [[0, 0, 200], [170, -30, 150], [-170, 50, 140], [70, 130, 120], [-60, -130, 130], [-230, -80, 100]]
-  .map(([dx, dy, r]) => ({ x: P.lake.x + dx, y: P.lake.y + dy, r }));
-const inLake = (x, y, m) => lake.some(c => dist(x, y, c.x, c.y) < c.r + m);
-function region(x, y) { return dist(x, y, P.forest.x, P.forest.y) < 650 ? 'f' : dist(x, y, P.crystal.x, P.crystal.y) < 580 ? 'c' : 'm'; }
-
-const decor = [], colliders = [];
-const CLEAR = [[P.crash, 330], [P.village, 300], [P.grob, 130], [P.nib, 90], [K, GORGE + 60]];
-function free(x, y, r, gap = 10) {
-  if (x < 30 || y < 30 || x > WW - 30 || y > WH - 30) return false;
-  if (nearPath(x, y, r + 40) || inLake(x, y, r + 30)) return false;
-  for (const [p, c] of CLEAR) if (dist(x, y, p.x, p.y) < c + r) return false;
-  for (const d of decor) if (Math.abs(d.x - x) < 120 && dist(x, y, d.x, d.y) < r + d.r + gap) return false;
-  return true;
-}
-const TREE_C = ['#4fb35e', '#5cc06a', '#43a85a'], FTREE_C = ['#3c9a7a', '#2f8f78'];
-const MUSH_C = ['#ff6fa3', '#b57cff', '#ff9f43', '#5ec8ff'], SPIRE_C = ['#7de3f4', '#f59ad8', '#b79cff'];
-function addDecor(type, x, y, r) {
-  const g = region(x, y), d = { type, x, y, r };
-  if (type === 'tree') d.c = pick.call(null, g === 'f' ? FTREE_C : TREE_C);
-  if (type === 'mush') d.c = MUSH_C[rnd() * 4 | 0];
-  if (type === 'spire') d.c = SPIRE_C[rnd() * 3 | 0];
-  if (type === 'hut') d.c = ['#f7c873', '#f59ad8', '#8fd3ff', '#b6e27a'][rnd() * 4 | 0];
-  decor.push(d);
-  const k = { tree: .45, mush: .4, rock: .85, spire: .7, hut: .9, stall: .6, tent: .8, junk: .8 }[type];
-  colliders.push({ x, y: y - (type === 'hut' ? r * .3 : 0), r: r * k });
-}
-// pick() uses Math.random; for deterministic world use seeded index instead
-function spick(a) { return a[rnd() * a.length | 0]; }
-// huts and stall in the village
-[70, 108, 236, 266, 298].forEach(a => { const t = a * Math.PI / 180; addDecor('hut', P.village.x + Math.cos(t) * 250, P.village.y + Math.sin(t) * 250, 55); });
-addDecor('stall', 1720, 1030, 50);
-// scattered nature
-for (let i = 0; i < 1500; i++) {
-  const x = R(40, WW - 40), y = R(40, WH - 40), g = region(x, y), q = rnd(); let type, r;
-  if (g === 'f') { if (q < .62) { type = 'mush'; r = R(26, 42); } else if (q < .85) { type = 'tree'; r = R(28, 38); } else if (q < .93) { type = 'rock'; r = R(12, 22); } else continue; }
-  else if (g === 'c') { if (q < .4) { type = 'spire'; r = R(20, 34); } else if (q < .62) { type = 'rock'; r = R(14, 26); } else continue; }
-  else { if (q < .3) { type = 'tree'; r = R(28, 40); } else if (q < .4) { type = 'rock'; r = R(12, 24); } else if (q < .43) { type = 'mush'; r = R(16, 22); } else continue; }
-  if (!free(x, y, r)) continue;
-  addDecor(type, x, y, r);
-  const last = decor[decor.length - 1]; if (last.type === 'tree') last.c = spick(g === 'f' ? FTREE_C : TREE_C);
-}
-// dense border so the world feels closed
-for (let x = 20; x < WW; x += 75) for (const y of [R(5, 35), WH - R(5, 35)]) { const g = region(x, y); if (!inLake(x, y, 30)) addDecor(g === 'f' ? 'mush' : g === 'c' ? 'spire' : 'tree', x + R(-15, 15), y, R(30, 42)); }
-for (let y = 60; y < WH - 40; y += 75) for (const x of [R(5, 35), WW - R(5, 35)]) { const g = region(x, y); if (!inLake(x, y, 30)) addDecor(g === 'f' ? 'mush' : g === 'c' ? 'spire' : 'tree', x, y + R(-15, 15), R(30, 42)); }
-for (const d of decor) if (d.type === 'tree' && !d.c) d.c = spick(TREE_C);
-for (const c of lake) colliders.push({ x: c.x, y: c.y, r: c.r - 14 });
-for (let i = 0; i < 64; i++) { const a = i / 64 * TAU; colliders.push({ x: K.x + Math.cos(a) * GORGE, y: K.y + Math.sin(a) * GORGE, r: 22, gorge: true }); }
-addDecor('tent', K.x - 30, K.y + 222, 50);
-for (const [a, r] of [[.6, 225], [-1.2, 230], [2.65, 225], [-.3, 230], [4.6, 225]]) addDecor('junk', K.x + Math.cos(a) * r, K.y + Math.sin(a) * r, R(22, 30));
-
-// ground details (grass tufts and flowers)
-const tufts = [];
-for (let i = 0; i < 1400; i++) {
-  const x = R(0, WW), y = R(0, WH); if (inLake(x, y, 25) || nearPath(x, y, 30) || Math.abs(dist(x, y, K.x, K.y) - GORGE) < 45) continue;
-  const g = region(x, y);
-  tufts.push({ x, y, k: rnd() < (g === 'm' ? .3 : .15) ? 1 : 0, g, c: spick(['#fff2a8', '#ffb3d1', '#ffffff', '#c9b6ff']) });
-}
-const blobs = [];
-for (let i = 0; i < 16; i++) { const a = rnd() * TAU, d = R(0, 470); blobs.push({ x: P.forest.x + Math.cos(a) * d, y: P.forest.y + Math.sin(a) * d * .8, r: R(140, 240), g: 'f' }); }
-for (let i = 0; i < 16; i++) { const a = rnd() * TAU, d = R(0, 420); blobs.push({ x: P.crystal.x + Math.cos(a) * d, y: P.crystal.y + Math.sin(a) * d * .8, r: R(140, 230), g: 'c' }); }
-for (let i = 0; i < 10; i++) blobs.push({ x: R(0, WW), y: R(0, WH), r: R(120, 220), g: 'm2' });
-
-// pickups
-function freeSpot(cx, cy, rad, minD = 0) {
-  for (let k = 0; k < 400; k++) { const a = rnd() * TAU, d = R(minD, rad), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
-    if (x > 80 && y > 80 && x < WW - 80 && y < WH - 80 && !inLake(x, y, 30) && !inCamp(x, y, 60) && !colliders.some(c => dist(x, y, c.x, c.y) < c.r + 40) && !items.some(i => dist(x, y, i.x, i.y) < 90)) return { x, y }; }
-  return { x: cx, y: cy };
-}
-const items = [];
-for (let i = 0; i < 3; i++) { const s = freeSpot(P.crash.x, P.crash.y, 300, 170); items.push({ kind: 'scrap', ...s, a: R(-.6, .6) }); }
-for (let i = 0; i < 8; i++) { const s = freeSpot(P.forest.x, P.forest.y, 480, 60); items.push({ kind: 'bush', ...s, n: 1 }); }
-for (let i = 0; i < 7; i++) { const s = freeSpot(P.crystal.x, P.crystal.y, 420, 40); items.push({ kind: 'crystal', ...s }); }
-items.push({ kind: 'claw', ...freeSpot(P.crash.x, P.crash.y, 260, 150), a: .4 });
-// buried treasure that only Nibbles can sniff out
-const digs = [[1150, 1500], [2050, 400], [1900, 1300], [400, 1100], [2150, 900]].map(([x, y]) => ({ ...freeSpot(x, y, 120), st: 0, kind: 'dig' }));
-const fireflies = Array.from({ length: 30 }, () => ({ x: P.forest.x + R(-500, 500), y: P.forest.y + R(-380, 380), p: R(0, TAU) }));
-
-// ---------------------------------------------------------------- characters
-const npcs = [
-  { id: 'moru', name: 'Elder Moru', x: 1550, y: 960, col: '#7fc6ff', acc: 'elder' },
-  { id: 'zib', name: 'Zib the Trader', x: 1720, y: 1062, col: '#ffb347', acc: 'trader' },
-  { id: 'pip', name: 'Pip', x: 1400, y: 1090, col: '#9be15d', acc: 'farmer' },
-  { id: 'grob', name: 'Grob', x: P.grob.x, y: P.grob.y, col: '#c39bff', acc: 'goggles' },
-  { id: 'tika', name: 'Tika', x: 1480, y: 1150, col: '#ff8fb1', acc: 'kid', wander: true },
-  { id: 'bo', name: 'Bo', x: 1640, y: 880, col: '#ffe066', acc: 'kid', wander: true },
-];
-for (const n of npcs) { n.dk = shade(n.col, -.3); n.lt = shade(n.col, .45); n.ph = Math.random() * 9; n.kind = 'npc'; n.sx = n.x; n.sy = n.y; }
-const SELF = { name: 'You', astro: true };
-const KRAX_HOME = { x: K.x - 140, y: K.y + 160 };
-const krax = { x: KRAX_HOME.x, y: KRAX_HOME.y, mode: 'sleep', kind: 'krax', name: 'Krax the Junk King', t: 0, stun: 0, z: 0, face: -1 };
-const drones = [{ r: 95, a: 0, s: .85 }, { r: 160, a: 2.5, s: -.55 }].map(d => ({ ...d, x: 0, y: 0, dx: 0, dy: 0, z: 34, isDrone: true }));
-const CONE = 105, CONE_A = .42;
-const SW = { y: '#ffd84d', p: '#ff7ad9', b: '#5ec8ff' }, SW_NAME = { y: 'yellow', p: 'pink', b: 'blue' };
-const props = [
-  { kind: 'note', ...kAt(215), name: "Krax's note" },
-  { kind: 'beacon', x: K.x, y: K.y, name: 'Grabber Beacon' },
-  { kind: 'switch', c: 'p', x: K.x - 52, y: K.y + 34, name: 'Pink switch' },
-  { kind: 'switch', c: 'b', x: K.x, y: K.y + 58, name: 'Blue switch' },
-  { kind: 'switch', c: 'y', x: K.x + 52, y: K.y + 34, name: 'Yellow switch' },
-  { kind: 'stash', x: K.x + 78, y: K.y - 40, name: "Krax's stash" },
-];
-colliders.push({ x: K.x, y: K.y - 6, r: 26 });
-const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true };
-const nib = { x: P.nib.x, y: P.nib.y, moving: false, face: 1 };
-const ship = { x: P.crash.x, y: P.crash.y, ang: 1.25, alt: 0, fl: 0, wreck: true, kind: 'ship', name: 'Your ship' };
-colliders.push({ x: ship.x, y: ship.y, r: 70 });
-const shipCol = colliders[colliders.length - 1];
-
-// ---------------------------------------------------------------- game state
-let state = 'title', T = 0, ST = 0, LT = 0, ET = 0, playTime = 0;
-let inv, F, dlg = null, moveT = null, pend = null, near = null, showMap = false, isTouch = false;
-const cam = { x: P.crash.x, y: P.crash.y - 60 }; let shake = 0;
-const parts = [], floats = [], toasts = [];
-const FUEL = 50, CRY = 8, BER = 3;
-const NAMES = { fuel: 'Fuel Cell', coil: 'Thruster Coil', chip: 'Nav Chip' };
-function reset() {
-  inv = { glims: 0, crystal: 0, berry: 0, scrap: 0, fuel: 0, coil: 0, chip: 0 };
-  F = { metMoru: false, pip: 0, grob: 0, nib: 'lost', zib: false, claw: false, boots: false, seq: '', beaconOff: false, ch: 0, chase: false };
-  for (const d of digs) d.st = 0;
-  Object.assign(krax, { x: KRAX_HOME.x, y: KRAX_HOME.y, mode: 'sleep', t: 0, stun: 0, z: 0, cameo: false, yell: 0, face: -1 });
-  for (const d of drones) d.z = 34; pl.hop = null; pl.dx = 1; pl.dy = 0; pl.inv = 0;
-  for (const i of items) { i.taken = false; if (i.kind === 'bush') i.n = 1; }
-  for (const n of npcs) { n.x = n.sx; n.y = n.sy; }
-  Object.assign(nib, { x: P.nib.x, y: P.nib.y });
-  Object.assign(ship, { ang: 1.25, alt: 0, fl: 0, wreck: true }); shipCol.r = 70;
-  pl.hidden = true; playTime = 0; dlg = null; moveT = pend = null;
-}
-reset();
-
-// browser save (auto, while playing)
-const SAVE_KEY = 'spacewanderer.v2';
-function save() {
-  if (state !== 'play') return;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ inv, F, px: pl.x, py: pl.y, t: playTime, taken: items.map(i => i.taken ? 1 : 0), bush: items.map(i => i.n || 0), nx: nib.x, ny: nib.y, digs: digs.map(d => d.st), krax: krax.mode === 'chase' ? 'home' : krax.mode })); } catch (e) {}
-}
-function loadSave() {
-  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (!s || !s.inv) return false;
-    inv = s.inv; F = s.F; pl.x = s.px; pl.y = s.py; playTime = s.t || 0; nib.x = s.nx; nib.y = s.ny;
-    items.forEach((it, k) => { it.taken = !!s.taken[k]; if (it.kind === 'bush') it.n = s.bush[k]; });
-    if (s.digs) digs.forEach((d, k) => d.st = s.digs[k] === 1 ? 0 : s.digs[k]);
-    krax.mode = s.krax || 'sleep'; F.chase = false; if (krax.mode === 'home') Object.assign(krax, KRAX_HOME);
-    if (F.beaconOff) for (const d of drones) d.z = 0;
-    return true; } catch (e) { return false; }
-}
-const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
-const clearSave = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} };
-setInterval(save, 3000);
-
-// ---------------------------------------------------------------- helpers
-function give(k, n = 1) {
-  inv[k] += n;
-  if (k === 'glims') { snd('coin'); floatText(`+${n} ✦`, '#ffd84d'); }
-  else if (NAMES[k]) { snd('quest'); toast(`Got the ${NAMES[k]}!`); floatText(NAMES[k], '#7ff5ff'); burst(pl.x, pl.y - 40, '#7ff5ff', 18); }
-}
-function floatText(t, c, x = pl.x, y = pl.y - 90) { floats.push({ t, c, x, y, life: 1.6 }); }
-function toast(t) { toasts.push({ t, life: 3.2 }); }
-function burst(x, y, c, n = 12, sp = 160) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = Math.random() * sp; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: .7, max: .7, r: 3, c, type: 'spark', g: 200 }); } }
-function puff(x, y, c, n, type = 'dust', sp = 60, r = 10) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = Math.random() * sp; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s * .5 - 10, life: 1.2, max: 1.2, r: r * (0.6 + Math.random() * .8), c, type, g: -10 }); } }
-function missing() {
-  const m = []; if (inv.scrap < 3) m.push(`${3 - inv.scrap} hull plate${3 - inv.scrap > 1 ? 's' : ''}`);
-  if (!inv.fuel) m.push('a Fuel Cell'); if (!inv.coil) m.push('a Thruster Coil'); if (!inv.chip) m.push('a Nav Chip'); return m;
-}
-const listify = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-function nearestItem(kind, f = () => true) { let b = null, bd = 1e9; for (const i of items) if (i.kind === kind && !i.taken && f(i)) { const d = dist(pl.x, pl.y, i.x, i.y); if (d < bd) { bd = d; b = i; } } return b; }
-const npc = id => npcs.find(n => n.id === id);
-
-// the "what should I do next" helper that feeds the objective arrow
-function goal() {
-  if (F.chase) return { t: 'RUN! Krax is after you. Get back to the village!', o: P.village };
-  if (inv.scrap < 3) return { t: `Collect hull plates around the crash (${inv.scrap}/3)`, o: nearestItem('scrap') };
-  if (!F.claw) return { t: 'Something else is glinting near the crash...', o: nearestItem('claw') };
-  if (!F.metMoru) return { t: 'Look for locals: follow the path to the village', o: npc('moru') };
-  if (F.pip === 0) return { t: 'Ask Pip about the Thruster Coil', o: npc('pip') };
-  if (F.pip === 1 && inv.berry < 5) return { t: `Pick glowberries in the mushroom forest (${inv.berry}/5)`, o: nearestItem('bush', b => b.n > 0) };
-  if (F.pip === 1) return { t: 'Bring the glowberries to Pip', o: npc('pip') };
-  if (F.grob === 0) return { t: 'Ask Grob at the lake about the Nav Chip', o: npc('grob') };
-  if (F.grob === 1 && F.nib === 'lost') return { t: 'Find Nibbles deep in the mushroom forest', o: nib };
-  if (F.grob === 1) return { t: 'Bring Nibbles home to Grob', o: npc('grob') };
-  if (!inv.fuel) {
-    if (inv.glims >= FUEL) return { t: `Buy a Fuel Cell from Zib (${FUEL} ✦)`, o: npc('zib') };
-    if (inv.glims + inv.crystal * CRY >= FUEL) return { t: 'Sell your crystals to Zib', o: npc('zib') };
-    return { t: `Mine crystals to afford the Fuel Cell (${inv.glims}/${FUEL} ✦)`, o: nearestItem('crystal') };
-  }
-  if (!F.beaconOff) {
-    if (!inCamp(pl.x, pl.y)) return { t: `Hop over the gorge into Krax's camp (${isTouch ? 'Hop button' : 'Space'})`, o: kAt(GORGE + 45) };
-    if (!F.note) return { t: "Sneak past the drones. Read Krax's note first?", o: props[0] };
-    return { t: 'Shut down the beacon: press the 3 switches in the right order', o: props[1] };
-  }
-  if (!inv.chip) return { t: "Grab your Nav Chip from Krax's stash!", o: props[5] };
-  return { t: 'Everything is ready: return to your ship!', o: ship };
-}
-const CH = ['', 'Crash Landing', 'Friends of Verdalis', 'The Junk King', 'Escape from Verdalis'];
-function chapter() { if (inv.scrap < 3 || !F.claw || !F.metMoru) return 1; if (!F.boots) return 2; if (!F.beaconOff || !inv.chip) return 3; return 4; }
-
-// ---------------------------------------------------------------- dialogue
-// A page is a string or {t, w (speaker override), o: [{t, f}] options, f: on-continue}
-function say(who, pages) { dlg = { who, pages: pages.map(p => typeof p === 'string' ? { t: p } : p), i: 0, ch: 0, sel: 0 }; }
-const page = () => dlg.pages[dlg.i];
-function dlgAdvance() {
-  const p = page();
-  if (dlg.ch < p.t.length) { dlg.ch = p.t.length; return; }
-  if (p.o) return dlgChoose(dlg.sel);
-  const cur = dlg; if (p.f) p.f(); if (dlg !== cur) return;
-  dlg.i++; dlg.ch = 0; dlg.sel = 0; if (dlg.i >= dlg.pages.length) dlg = null;
-}
-function dlgChoose(k) {
-  const p = page(); if (!p.o || !p.o[k]) return;
-  if (dlg.ch < p.t.length) { dlg.ch = p.t.length; return; }
-  const who = dlg.who, r = p.o[k].f ? p.o[k].f() : null;
-  if (state !== 'play' && state !== 'intro') { dlg = null; return; }
-  if (r) say(who, r); else dlg = null;
-}
-const talk = {
-  moru() {
-    if (!F.metMoru) return [
-      'Bzzzt! A sky-visitor! You fell out of the clouds like a burning melon.',
-      'I am Moru, elder of the Blibs. Welcome to Verdalis, Wanderer.',
-      { w: SELF, t: 'My ship is wrecked. I need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (F.claw ? 'And something PULLED me down. I found this magnet claw stamped with a K.' : 'And my engines died all at once, like something grabbed me.') },
-      (F.claw ? 'A K? ' : 'Grabbed? ') + 'Krax! The Junk King. Since he built his camp in the crystal fields, sky-boats keep falling. He strips them for scrap.',
-      'You will need friends. Zib the trader sells Fuel Cells. Pip found a humming coil. Grumpy Grob by the lake knows Krax best.',
-      { t: 'Take these 10 glims. Every hero starts poor.', f: () => { F.metMoru = true; give('glims', 10); } },
-    ];
-    if (F.beaconOff && !missing().length) return ['The beacon is silent and your sky-boat is whole! No more ships will fall on Verdalis.', 'Go, Wanderer, and become the hero the galaxy needs. The Blibs will sing about you. Badly, but loudly.'];
-    if (F.beaconOff) return ['The sky feels lighter already. You stopped Krax\'s beacon! Now finish your ship, Wanderer.'];
-    const m = missing();
-    return [pick([`Still missing ${listify(m)}? Heroes are built one bolt at a time.`, `You still need ${listify(m)}. The Blibs believe in you. Mostly.`])];
-  },
-  pip() {
-    if (F.pip === 0) return [
-      "Oh! Hello, bubble-head! I'm Pip. I grow the tastiest glowberries on Verdalis... well, I did.",
-      'Wild glowberries grow in the mushroom forest up north-east, but my legs are too short for the big mushrooms.',
-      { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
-        { t: "Deal! I'll get them.", f: () => { F.pip = 1; snd('quest'); toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
-        { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
-    if (F.pip === 1 && inv.berry < 5) return [`You have ${inv.berry} of 5 glowberries. The forest is north-east, past the big mushrooms!`];
-    if (F.pip === 1) return ['Glowberries! They smell like thunder and candy!',
-      { t: "A deal is a deal. Here's the coil. Careful, it bites.", f: () => { inv.berry -= 5; F.pip = 2; give('coil'); } }];
-    return [pick(['My berry pie will be famous across the galaxy. Tell everyone!', "The coil hasn't bitten you yet? Lucky!"])];
-  },
-  grob() {
-    if (F.grob === 0) return [
-      'Hrmph. Another sky-thing. Let me guess: Krax pulled you down too.',
-      'He stole my Nav Chip last week. Keeps it in his stash, next to that beacon of his.',
-      'I\'d go get it myself, but my Nibbles ran off into the mushroom forest and I can\'t leave the lake. He might come back.',
-      { t: 'Find Nibbles and I\'ll lend you my Hop-Boots. They\'re the only way across the gorge to Krax\'s camp.', o: [
-        { t: "I'll find Nibbles!", f: () => { F.grob = 1; snd('quest'); toast('New quest: Find Nibbles'); return ["He's orange, fluffy, and very rude. He hides deep in the forest, north-east."]; } },
-        { t: "I'm busy.", f: () => ['Hrmph. Busy. Everyone is always busy.'] }] }];
-    if (F.grob === 1 && F.nib === 'lost') return ['Nibbles is somewhere deep in the mushroom forest, north-east. Hurry, he gets cranky when hungry.'];
-    if (F.grob === 1) return ['NIBBLES! You found him!', '...He bit you? Good. That means he likes you.',
-      { t: 'Here are the Hop-Boots. Press SPACE (or Hop) near the gorge and you\'ll bounce right over.', f: () => { F.grob = 2; F.boots = true; F.nib = 'pal'; snd('quest'); toast('Got the Hop-Boots!'); burst(pl.x, pl.y - 40, '#7ff5ff', 18); } },
-      'Krax\'s drones zap anyone caught in their lights. Watch where they look and slip past behind them.',
-      'And... Nibbles won\'t stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.',
-      { w: SELF, t: 'Nibbles joined you! He\'ll dig up treasure when you walk near it.' }];
-    return [pick(['Did Nibbles bite you today? Then he\'s happy.', 'Hrmph. Krax\'s beacon hums all night. Someone should switch it off. Someone like you.'])];
-  },
-  zib() {
-    const hi = F.zib ? 'Back again! What will it be?' : (F.zib = true, `Zib's Shiny Stuff! I buy crystals, ${CRY} glims each. I sell useful things. Mostly useful.`);
-    return shop(hi);
-  },
-  tika() { return [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', F.beaconOff ? 'You beat Krax! You\'re my hero now. Sorry, Bo.' : 'Krax has drones that see with lights. Lights can\'t see behind them, silly drones!'])]; },
-  bo() { return [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", 'Krax\'s beacon has three buttons. He forgets the order all the time, so he writes it down!'])]; },
-  krax() {
-    if (krax.mode === 'sleep') return [{ w: SELF, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }];
-    return [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', 'This isn\'t over! ...Is that a Fuel Cell? Can I have it? No? Hmph.'])];
-  },
-};
-function shop(msg) {
-  const o = [];
-  if (!inv.fuel) o.push({ t: `Buy Fuel Cell (${FUEL} ✦)`, f: () => {
-    if (inv.glims < FUEL) { snd('nope'); return shop(`That's ${FUEL} glims, friend. You've got ${inv.glims}. Crystals from the south-east fields buy glims!`); }
-    inv.glims -= FUEL; give('fuel'); return shop('One Fuel Cell! Only slightly used. By a volcano.'); } });
-  if (inv.crystal) o.push({ t: `Sell ${inv.crystal} crystal${inv.crystal > 1 ? 's' : ''} (+${inv.crystal * CRY} ✦)`, f: () => { const n = inv.crystal; inv.crystal = 0; give('glims', n * CRY); return shop('Ooh, shiny! Pleasure doing business.'); } });
-  const spare = F.pip === 2 ? inv.berry : Math.max(0, inv.berry - 5);
-  if (spare) o.push({ t: `Sell ${spare} glowberr${spare > 1 ? 'ies' : 'y'} (+${spare * BER} ✦)`, f: () => { inv.berry -= spare; give('glims', spare * BER); return shop('Glowberries! My favorite midnight snack.'); } });
-  o.push({ t: 'Bye!', f: () => null });
-  return [{ t: msg, o }];
-}
-function shipTalk() {
-  const m = missing();
-  if (m.length) return [{ w: SELF, t: `Ship check: still missing ${listify(m)}.` }];
-  if (!F.beaconOff) return [{ w: SELF, t: 'If I take off now, that beacon will just yank me down again. I have to shut it off first.' }];
-  return [{ w: SELF, t: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... everything is here. Time to fix this bird!', o: [
-    { t: 'Repair and launch!', f: () => { startLaunch(); return null; } },
-    { t: 'Not yet, I want to look around.', f: () => null }] }];
-}
-function interact(o) {
-  if (o.kind === 'ship') return say(SELF, shipTalk());
-  if (o.kind === 'krax') return say(krax, talk.krax());
-  if (o.kind === 'note') { F.note = true; return say(SELF, [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }]); }
-  if (o.kind === 'beacon') return say(SELF, [F.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.']);
-  if (o.kind === 'stash') return say(SELF, [F.beaconOff ? (inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.']);
-  if (o.kind === 'switch') return pressSwitch(o);
-  say(o, talk[o.id]());
-}
-function pressSwitch(o) {
-  if (F.beaconOff) return floatText('Click. Nothing.', '#fff', o.x, o.y - 50);
-  F.seq += o.c; snd('blip'); tone(300 + F.seq.length * 200, .15, 'triangle', .12);
-  burst(o.x, o.y - 30, SW[o.c], 8, 90);
-  if (!'ypb'.startsWith(F.seq)) {
-    F.seq = ''; snd('nope'); noise(.3, .3, 2000); shake = 10; burst(K.x, K.y - 80, '#ffd84d', 25, 260);
-    floatText('Wrong order! ZAP!', '#ff6b6b', o.x, o.y - 60); return;
-  }
-  floatText(`${SW_NAME[o.c]}...`, SW[o.c], o.x, o.y - 60);
-  if (F.seq === 'ypb') beaconDown();
-}
-function beaconDown() {
-  F.beaconOff = true; snd('boom'); shake = 16; toast('The Grabber Beacon is down!');
-  puff(K.x, K.y - 60, '#6d6780', 20, 'smoke', 80, 14);
-  setTimeout(() => {
-    krax.mode = 'awake'; Object.assign(krax, KRAX_HOME);
-    say(krax, ['HRRK?! WHO TOUCHED MY BEACON?!', 'YOU! The sky-rat from my last catch! And you\'re after my... MY Nav Chip!',
-      { t: 'Nobody steals from the Junk King! Come here!', f: () => { krax.mode = 'chase'; krax.t = 0; F.chase = true; snd('nope'); toast('Krax is after you! Grab the chip and run!'); } }]);
-  }, 900);
-}
-
-// ---------------------------------------------------------------- input
-const keys = {};
-addEventListener('keydown', e => {
-  const k = e.key.toLowerCase(); keys[k] = true;
-  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
-  if (!e.repeat) onKey(k);
-});
-addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-function onKey(k) {
-  initAudio();
-  if (k === 'x') { muted = !muted; return; }
-  if (state === 'title') { if (k === 'n' && hasSave()) { clearSave(); } return startGame(); }
-  if (state === 'end') { if (ET > 1.5) toTitle(); return; }
-  if (dlg) {
-    const p = page();
-    if (p.o && /^[1-4]$/.test(k)) return dlgChoose(+k - 1);
-    if (p.o && (k === 'arrowup' || k === 'w')) dlg.sel = (dlg.sel + p.o.length - 1) % p.o.length;
-    if (p.o && (k === 'arrowdown' || k === 's')) dlg.sel = (dlg.sel + 1) % p.o.length;
-    if (k === 'e' || k === ' ' || k === 'enter') dlgAdvance();
-    if (k === 'escape' && !p.o) dlg = null;
-    return;
-  }
-  if (state === 'play') {
-    if (k === ' ' && F.boots && !(near && dist(pl.x, pl.y, near.x, near.y) < 60)) hop();
-    else if ((k === 'e' || k === ' ' || k === 'enter') && near) interact(near);
-    if (k === 'm' || k === 'tab') showMap = !showMap;
-    if (k === 'q') logOpen = !logOpen;
-    if (k === 'escape') showMap = false;
-  }
-}
-let uiRects = [];
-cv.addEventListener('pointerdown', e => {
-  initAudio(); if (e.pointerType === 'touch') isTouch = true;
-  const sx = e.clientX, sy = e.clientY;
-  for (const r of uiRects) if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.f();
-  if (state === 'title') return startGame();
-  if (state === 'end') { if (ET > 1.5) toTitle(); return; }
-  if (dlg) return dlgAdvance();
-  if (state !== 'play') return;
-  if (showMap) { showMap = false; return; }
-  const wx = (sx - VW / 2) / ZOOM + cam.x, wy = (sy - VH / 2) / ZOOM + cam.y;
-  let hit = null;
-  for (const n of npcs) if (dist(wx, wy, n.x, n.y - 30) < 45) hit = n;
-  if (!hit && dist(wx, wy, ship.x, ship.y - 20) < 90) hit = ship;
-  if (hit) { if (near === hit) { interact(hit); return; } pend = hit; moveT = { x: hit.x, y: hit.y + 30 }; }
-  else { pend = null; moveT = { x: wx, y: wy }; }
-});
-
-// ---------------------------------------------------------------- state changes
-function startGame() {
-  reset();
-  if (loadSave()) { state = 'play'; pl.hidden = false; toast('Welcome back, Wanderer!'); cam.x = pl.x; cam.y = pl.y; return; }
-  state = 'intro'; ST = 0;
-  Object.assign(ship, { x: P.crash.x - 1100, y: P.crash.y - 900, ang: 2.25 });
-  cam.x = P.crash.x + 80; cam.y = P.crash.y - 80;
-}
-function toTitle() { state = 'title'; clearSave(); reset(); }
-function startLaunch() { state = 'launch'; LT = 0; dlg = null; clearSave(); snd('quest'); Object.assign(krax, { x: ship.x + 520, y: ship.y + 60, mode: 'awake', cameo: true, z: 0, face: -1, stun: 0 }); }
-
-// ---------------------------------------------------------------- update
-function collide(o, r) {
-  for (let it = 0; it < 2; it++) for (const c of colliders) {
-    const dx = o.x - c.x, dy = o.y - c.y; if (Math.abs(dx) > c.r + r || Math.abs(dy) > c.r + r) continue;
-    const d = Math.hypot(dx, dy) || 1, m = c.r + r; if (d < m) { o.x = c.x + dx / d * m; o.y = c.y + dy / d * m; }
-  }
-  o.x = clamp(o.x, 45, WW - 45); o.y = clamp(o.y, 45, WH - 30);
-}
-let smokeT = 0, squeakT = 0, chapT = 0, logOpen = null;
-function update(dt) {
-  T += dt;
-  for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; if (p.type !== 'spark') { p.vx *= .97; p.r += dt * 8; } }
-  for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
-  for (const f of floats) { f.life -= dt; f.y -= 30 * dt; }
-  while (floats.length && floats[0].life <= 0) floats.shift();
-  for (const t of toasts) t.life -= dt;
-  while (toasts.length && toasts[0].life <= 0) toasts.shift();
-  shake = Math.max(0, shake - dt * 30); chapT = Math.max(0, chapT - dt);
-  if (dlg) { const p = page(); const before = dlg.ch | 0; dlg.ch = Math.min(p.t.length, dlg.ch + dt * 55); if ((dlg.ch | 0) !== before && (dlg.ch | 0) % 3 === 0) snd('blip'); }
-
-  // smoke from the wreck
-  if (ship.wreck && state !== 'title' && ST > 1.5 || ship.wreck && state === 'play') {
-    smokeT -= dt; if (smokeT < 0) { smokeT = .14; const a = ship.ang; parts.push({ x: ship.x - Math.sin(a) * 60 + R(-8, 8), y: ship.y + Math.cos(a) * 60 - 20, vx: R(-10, 10), vy: -40, life: 2, max: 2, r: 8, c: '#6d6780', type: 'smoke', g: -5 }); }
-  }
-
-  if (state === 'intro') updateIntro(dt);
-  else if (state === 'play') updatePlay(dt);
-  else if (state === 'launch') updateLaunch(dt);
-  else if (state === 'end') ET += dt;
-}
-function updateIntro(dt) {
-  ST += dt;
-  const t0 = 1.5;
-  if (ST < t0) {
-    const k = ST / t0, sx = P.crash.x - 1100, sy = P.crash.y - 900;
-    ship.x = sx + (P.crash.x - sx) * k; ship.y = sy + (P.crash.y - sy) * k * k;
-    ship.ang = Math.atan2(P.crash.y - sy, P.crash.x - sx) + Math.PI / 2;
-    parts.push({ x: ship.x - 40, y: ship.y - 40, vx: R(-30, 30), vy: R(-30, 30), life: .6, max: .6, r: 14, c: Math.random() < .5 ? '#ff9f43' : '#ffd84d', type: 'fire', g: 0 });
-    parts.push({ x: ship.x - 60, y: ship.y - 60, vx: R(-20, 20), vy: R(-20, 20), life: 1.2, max: 1.2, r: 12, c: '#8a8399', type: 'smoke', g: -5 });
-  } else if (!ST.hit) {
-    if (ship.ang !== 1.25) { ship.x = P.crash.x; ship.y = P.crash.y; ship.ang = 1.25; shake = 22; snd('boom'); puff(ship.x, ship.y, '#e2c08d', 40, 'dust', 220, 16); burst(ship.x, ship.y - 30, '#ffb347', 30, 300); }
-  }
-  if (ST > 2.8 && pl.hidden) { pl.hidden = false; pl.x = ship.x + 70; pl.y = ship.y + 70; puff(pl.x, pl.y - 20, '#ffffff', 12, 'dust', 60, 8); snd('pick'); }
-  if (pl.hidden === false && ST < 3.4) { pl.y = ship.y + 70 + Math.sin((ST - 2.8) / .6 * Math.PI) * -30; }
-  if (ST > 3.6 && !dlg && !F.introDone) {
-    F.introDone = true;
-    say(SELF, [
-      'Ugh... my poor ship. Hull plates everywhere, the fuel cell cracked, the thruster coil fried, the nav chip toast.',
-      'And the weirdest part: every engine died at once, as if something grabbed the ship and yanked it down.',
-      { t: 'Hint: walk with WASD or the arrows (or tap where to go). Press E near someone to talk. M opens the map.', f: () => { state = 'play'; } },
-    ]);
-  }
-  camFollow(dt, P.crash.x + 60, P.crash.y - 60, 3);
-}
-function camFollow(dt, tx, ty, s = 6, clampIt = true) {
-  if (clampIt) {
-    const hw = VW / 2 / ZOOM, hh = VH / 2 / ZOOM;
-    tx = hw * 2 >= WW ? WW / 2 : clamp(tx, hw, WW - hw); ty = hh * 2 >= WH ? WH / 2 : clamp(ty, hh, WH - hh);
-  }
-  const k = 1 - Math.exp(-s * dt); cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
-}
-function hop() {
-  if (pl.hop || !F.boots) return;
-  const dx = pl.dx, dy = pl.dy;
-  for (const d of [130, 110, 90, 70]) {
-    const ex = pl.x + dx * d, ey = pl.y + dy * d;
-    if (ex < 45 || ey < 45 || ex > WW - 45 || ey > WH - 30) continue;
-    if (colliders.some(c => dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
-    pl.hop = { k: 0, sx: pl.x, sy: pl.y, ex, ey }; moveT = pend = null;
-    tone(300, .25, 'sine', .15, 900); puff(pl.x, pl.y, '#ffffff', 6, 'dust', 60, 7); return;
-  }
-  snd('nope'); floatText("Can't land there!", '#fff');
-}
-function zap() {
-  snd('nope'); noise(.4, .4, 2500); shake = 14; burst(pl.x, pl.y - 30, '#ffd84d', 24, 240);
-  const o = kAt(GORGE + 50); pl.x = o.x; pl.y = o.y; pl.hop = null; pl.inv = 1.5; F.seq = '';
-  toast('ZAP! A drone tossed you out of the camp!');
-}
-function stepToward(o, tx, ty, sp, dt) { const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy); if (d < 4) return true; const s = Math.min(d, sp * dt); o.x += dx / d * s; o.y += dy / d * s; if (Math.abs(dx) > 2) o.face = dx > 0 ? 1 : -1; return false; }
-function endChase(why) {
-  F.chase = false; krax.mode = 'retreat';
-  const line = why === 'blibs' ? 'Bah! Too many Blibs! This isn\'t over, sky-rat!' : why === 'ship' ? 'Get away from that ship... hff... hff...' : 'Hff... hff... you win... this time!';
-  floatText(line, '#c6ff7a', krax.x, krax.y - 110); toast(why === 'blibs' ? 'The Blibs chased Krax away!' : 'Krax gave up the chase!'); snd('quest');
-}
-function updatePlay(dt) {
-  playTime += dt; pl.inv = Math.max(0, (pl.inv || 0) - dt);
-  const c = chapter(); if (c !== F.ch) { F.ch = c; chapT = 3.5; snd('quest'); }
-  let ix = 0, iy = 0;
-  if (!dlg && !showMap && !pl.hop) {
-    ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
-    iy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
-    if (ix || iy) { moveT = pend = null; }
-    else if (moveT) {
-      const dx = moveT.x - pl.x, dy = moveT.y - pl.y, d = Math.hypot(dx, dy);
-      if (d < 8 || (pend && dist(pl.x, pl.y, pend.x, pend.y) < (pend.kind === 'ship' ? 130 : 70))) { moveT = null; if (pend) { interact(pend); pend = null; } }
-      else { ix = dx / d; iy = dy / d; }
-    }
-  }
-  const l = Math.hypot(ix, iy);
-  pl.moving = l > 0 && !pl.hop;
-  if (pl.hop) {
-    const h = pl.hop; h.k = Math.min(1, h.k + dt / .5);
-    pl.x = h.sx + (h.ex - h.sx) * h.k; pl.y = h.sy + (h.ey - h.sy) * h.k; pl.z = Math.sin(h.k * Math.PI) * 60;
-    if (h.k >= 1) { pl.hop = null; pl.z = 0; puff(pl.x, pl.y, '#e9d6a6', 8, 'dust', 80, 8); tone(160, .1, 'sine', .15); }
-  } else if (l) {
-    const ox = pl.x, oy = pl.y;
-    pl.dx = ix / l; pl.dy = iy / l;
-    pl.x += ix / l * 240 * dt; pl.y += iy / l * 240 * dt; collide(pl, 16);
-    if (Math.abs(ix) > .2) pl.face = ix > 0 ? 1 : -1;
-    pl.walk += dt * 11;
-    if (moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) {
-      // blocked: with Hop-Boots, a tap across the gorge hops over it
-      if (F.boots && colliders.some(c => c.gorge && dist(pl.x, pl.y, c.x, c.y) < c.r + 30)) hop();
-      moveT = null;
-    }
-    if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: '#e9d6a6', type: 'dust', g: 0 });
-  }
-  // pickups
-  for (const i of items) {
-    if (i.taken) continue; const d = dist(pl.x, pl.y, i.x, i.y);
-    if (i.kind === 'bush') { if (i.n > 0 && d < 46) { i.n = 0; inv.berry++; snd('pick'); floatText('+1 glowberry', '#7ff5ff'); burst(i.x, i.y - 20, '#7ff5ff', 10); } continue; }
-    if (d < 36) {
-      i.taken = true; snd('pick');
-      if (i.kind === 'crystal') { inv.crystal++; floatText('+1 crystal', '#ff9ae6'); burst(i.x, i.y - 14, '#ff7ad9', 14); }
-      if (i.kind === 'scrap') { inv.scrap++; floatText(`Hull plate ${inv.scrap}/3`, '#ffffff'); burst(i.x, i.y - 10, '#c7cbd6', 12); if (inv.scrap === 3) toast('All hull plates found!'); }
-      if (i.kind === 'claw') { F.claw = true; burst(i.x, i.y - 10, '#ff5d5d', 14); say(SELF, ['Wait. This isn\'t from my ship. It\'s a giant magnet claw, stamped with a big K.', 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); }
-    }
-  }
-  // the Nav Chip in Krax's stash
-  if (F.beaconOff && !inv.chip && dist(pl.x, pl.y, props[5].x, props[5].y) < 50) { give('chip'); }
-  // Nibbles
-  nib.moving = false; squeakT -= dt;
-  const dn = dist(pl.x, pl.y, nib.x, nib.y);
-  if (F.nib === 'lost' && dn < 55) {
-    if (F.grob === 1) { F.nib = 'follow'; snd('squeak'); toast('Nibbles is following you!'); floatText('Squeak!', '#ffb347', nib.x, nib.y - 50); }
-    else if (squeakT < 0) { squeakT = 2; snd('squeak'); floatText('Squeak? (a lost fluffball...)', '#ffb347', nib.x, nib.y - 50); }
-  }
-  let ntx = null, nty = null, nsp = 280;
-  if ((F.nib === 'follow' || F.nib === 'pal') && dn > 60) { ntx = pl.x - pl.face * 40; nty = pl.y + 10; }
-  if (F.nib === 'pal') {
-    if (dn > 500 || pl.hop && dn > 80) { if (dn > 500 || inCamp(pl.x, pl.y) !== inCamp(nib.x, nib.y)) { nib.x = pl.x - pl.face * 40; nib.y = pl.y + 10; } }
-    const sp = digs.find(d => d.st === 0 && dist(d.x, d.y, nib.x, nib.y) < 200 && dist(d.x, d.y, pl.x, pl.y) < 260) || digs.find(d => d.st === 1);
-    if (sp) {
-      if (sp.st === 0) { sp.st = 1; sp.t = 0; snd('squeak'); floatText('Sniff sniff!', '#ffb347', nib.x, nib.y - 45); }
-      if (dist(nib.x, nib.y, sp.x, sp.y) > 8) { ntx = sp.x; nty = sp.y; nsp = 200; }
-      else { ntx = null; sp.t += dt; nib.moving = true; if (Math.random() < dt * 20) puff(sp.x, sp.y, '#c29c68', 1, 'dust', 80, 5); if (sp.t > 1.2) { sp.st = 2; snd('pick'); burst(sp.x, sp.y - 10, '#ffd84d', 12); } }
-    }
-    for (const d of digs) if (d.st === 2 && dist(pl.x, pl.y, d.x, d.y) < 40) { d.st = 3; give('glims', 8); }
-  }
-  if (ntx !== null) { const dx = ntx - nib.x, dy = nty - nib.y, d = Math.hypot(dx, dy); if (d > 6) { const sp = Math.min(d * 3, nsp); nib.x += dx / d * sp * dt; nib.y += dy / d * sp * dt; nib.moving = true; nib.face = dx > 0 ? 1 : -1; } }
-  // drones guarding the camp
-  for (const d of drones) {
-    if (!F.beaconOff) d.a += d.s * dt * (dlg ? 0 : 1);
-    d.x = K.x + Math.cos(d.a) * d.r; d.y = K.y + Math.sin(d.a) * d.r;
-    if (F.beaconOff) { d.z = Math.max(0, d.z - dt * 60); continue; }
-    const sg = Math.sign(d.s); d.dx = -Math.sin(d.a) * sg; d.dy = Math.cos(d.a) * sg;
-    if (!dlg && !pl.inv && !pl.hop) {
-      const px = pl.x - d.x, py = pl.y - d.y, pd = Math.hypot(px, py);
-      if (pd < CONE && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(CONE_A)) { d.alarm = .6; zap(); }
-    }
-    d.alarm = Math.max(0, (d.alarm || 0) - dt);
-  }
-  // Krax
-  if (krax.mode === 'chase' && !dlg) {
-    krax.t += dt;
-    if (krax.stun > 0) krax.stun -= dt;
-    else if (stepToward(krax, pl.x, pl.y, 185, dt) || dist(krax.x, krax.y, pl.x, pl.y) < 34) {
-      if (!pl.hop && !pl.inv) {
-        const lost = Math.min(5, inv.glims); inv.glims -= lost; krax.stun = 1.8; pl.inv = 1.8; shake = 10; snd('nope');
-        const a = Math.atan2(pl.y - krax.y, pl.x - krax.x); pl.x += Math.cos(a) * 70; pl.y += Math.sin(a) * 70; collide(pl, 16);
-        floatText(lost ? `Krax shook ${lost} glims out of you!` : 'Krax shakes you around!', '#ff6b6b');
-      }
-    }
-    if (dist(pl.x, pl.y, P.village.x, P.village.y) < 260) endChase('blibs');
-    else if (inv.chip && dist(pl.x, pl.y, ship.x, ship.y) < 200) endChase('ship');
-    else if (krax.t > 50) endChase('tired');
-  } else if (krax.mode === 'retreat') { if (stepToward(krax, KRAX_HOME.x, KRAX_HOME.y, 150, dt)) krax.mode = 'home'; }
-  krax.moving = krax.mode === 'chase' && krax.stun <= 0 || krax.mode === 'retreat';
-  // wandering kids
-  for (const n of npcs) {
-    n.moving = false; if (!n.wander) continue;
-    if (dist(n.x, n.y, pl.x, pl.y) < 110 || (dlg && dlg.who === n)) continue;
-    if (n.wait > 0) { n.wait -= dt; continue; }
-    if (n.tx === undefined || dist(n.x, n.y, n.tx, n.ty) < 6) { const a = Math.random() * TAU, r = 40 + Math.random() * 140; n.tx = P.village.x + Math.cos(a) * r; n.ty = P.village.y + Math.sin(a) * r; n.wait = .5 + Math.random() * 2.5; continue; }
-    const d = dist(n.x, n.y, n.tx, n.ty); n.x += (n.tx - n.x) / d * 50 * dt; n.y += (n.ty - n.y) / d * 50 * dt; n.moving = true;
-  }
-  // what can I interact with?
-  near = null; let bd = 1e9;
-  for (const n of npcs) { const d = dist(pl.x, pl.y, n.x, n.y); if (d < 75 && d < bd) { bd = d; near = n; } }
-  for (const o of props) { const d = dist(pl.x, pl.y, o.x, o.y); if (d < (o.kind === 'beacon' ? 75 : o.kind === 'switch' ? 42 : 60) && d < bd) { bd = d; near = o; } }
-  if (krax.mode !== 'chase') { const d = dist(pl.x, pl.y, krax.x, krax.y); if (d < 80 && d < bd) { bd = d; near = krax; } }
-  if (!near && dist(pl.x, pl.y, ship.x, ship.y) < 135) near = ship;
-  if (pl.hop) near = null;
-  camFollow(dt, pl.x, pl.y - 30);
-}
-function updateLaunch(dt) {
-  LT += dt;
-  if (LT < 1.6) {
-    ship.ang += (0 - ship.ang) * Math.min(1, dt * 2.5);
-    if (Math.random() < dt * 25) burst(ship.x + R(-50, 50), ship.y - R(10, 90), pick(['#ffd84d', '#7ff5ff', '#ffffff']), 3, 120);
-    if (Math.random() < dt * 6) tone(1200 + Math.random() * 800, .04, 'square', .03);
-  } else if (ship.wreck) { ship.wreck = false; ship.ang = 0; snd('pick'); puff(ship.x, ship.y, '#ffffff', 20, 'dust', 120, 12); }
-  if (LT > 2.1 && !pl.hidden) { pl.hidden = true; puff(pl.x, pl.y - 20, '#ffffff', 10); snd('pick'); }
-  if (LT > 2.6 && !ship.lit) { ship.lit = true; snd('launch'); }
-  if (LT > 2.6) {
-    ship.fl = Math.min(1.3, ship.fl + dt * 1.2); shake = Math.max(shake, 4);
-    for (let i = 0; i < 3; i++) parts.push({ x: ship.x + R(-14, 14), y: ship.y - ship.alt + 80, vx: R(-60, 60), vy: R(60, 160), life: .7, max: .7, r: 12, c: pick(['#ff9f43', '#ffd84d', '#ff6b6b']), type: 'fire', g: 0 });
-    if (ship.alt < 40) puff(ship.x + R(-30, 30), ship.y + 10, '#e2c08d', 2, 'dust', 200, 14);
-  }
-  if (LT > 3.8) { ship.vy = (ship.vy || 0) + dt * 500; ship.alt += ship.vy * dt; }
-  // Krax makes one last grab for the ship
-  if (LT > 1) { krax.moving = !stepToward(krax, ship.x + 120, ship.y + 50, 260, dt); }
-  if (LT > 1.2 && !krax.yell) { krax.yell = 1; floatText('STOP! That ship is MINE!', '#c6ff7a', krax.x - 200, krax.y - 110); }
-  if (LT > 3.9 && LT < 4.7) { krax.z = Math.sin((LT - 3.9) / .8 * Math.PI) * 90; krax.face = -1; }
-  else krax.z = 0;
-  if (LT > 4.7 && krax.yell === 1) { krax.yell = 2; floatText('NOOOO! My best catch!', '#c6ff7a', krax.x, krax.y - 120); }
-  camFollow(dt, ship.x, ship.y - ship.alt * .9 - 40, 5, false);
-  if (LT > 8.5) { state = 'end'; ET = 0; ship.lit = false; ship.vy = 0; }
-}
-
-// ---------------------------------------------------------------- drawing primitives
+// ===== src/engine/draw.js =====
+// =====================================================================
+//  Drawing: primitives + shared art (scenery, pickups, props, characters)
+//  Style rules: thick dark outline (OL), flat bright fills, one soft
+//  highlight, a drop shadow ellipse, and a little bounce or sway.
+// =====================================================================
 function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function fs(fill) { ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); }
 function circ(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); }
 function ell(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(.1, rx), Math.max(.1, ry), 0, 0, TAU); }
 function shadow(x, y, rx) { ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(x, y, rx, rx * .36); ctx.fill(); }
-function puffy(cs, fill, lw = 6) { // union of circles with one outline
+function puffy(cs, fill, lw = 6) { // union of circles with one shared outline
   ctx.lineWidth = lw; for (const c of cs) { circ(c[0], c[1], c[2]); ctx.stroke(); }
   ctx.fillStyle = fill; for (const c of cs) { circ(c[0], c[1], c[2]); ctx.fill(); } ctx.lineWidth = 3;
 }
+function star(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y + s); ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill(); }
+function shard(x, y, w, h, a, c) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(-w, -h * .75); ctx.lineTo(0, -h); ctx.lineTo(w, -h * .75); ctx.lineTo(w, 0); ctx.closePath(); fs(c);
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.moveTo(-w * .6, -h * .1); ctx.lineTo(-w * .6, -h * .7); ctx.lineTo(-w * .1, -h * .86); ctx.lineTo(-w * .1, -h * .1); ctx.fill();
+  ctx.restore();
+}
+function outlined(t, x, y, s, c, align = 'left') {
+  font(s); ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = OL; ctx.strokeText(t, x, y); ctx.fillStyle = c; ctx.fillText(t, x, y); ctx.lineWidth = 3;
+}
+function panel(x, y, w, h, c = 'rgba(255,250,240,.93)') { ctx.lineWidth = 3; ctx.strokeStyle = OL; rr(x, y, w, h, 14); fs(c); }
+function sparkle(x, y, seed = 0) { ctx.fillStyle = '#fff'; star(x, y, 2 + Math.abs(Math.sin(T * 4 + seed)) * 4); }
+function bob(x, s = 3) { return Math.sin(T * 3 + x) * s; }
 
-// ---------------------------------------------------------------- scenery
-function drawTree(d) {
+// ---------------------------------------------------------------- shared scenery
+// Each art entry: draw(d) with d = {x, y, r, c (color)}, k = collider radius factor, colors = default palette.
+SW.art.tree = { k: .45, colors: ['#4fb35e', '#5cc06a', '#43a85a'], draw(d) {
   const { x, y, r } = d, sw = Math.sin(T * 1.2 + x * .01) * 2;
   shadow(x, y + 2, r * .9);
   rr(x - r * .16, y - r * .95, r * .32, r * .97, 4); fs('#a0673f');
   puffy([[x + sw, y - r * 1.55, r * .72], [x - r * .55 + sw, y - r * 1.15, r * .55], [x + r * .55 + sw, y - r * 1.15, r * .55], [x + sw, y - r * 1.05, r * .6]], d.c);
   ctx.fillStyle = 'rgba(255,255,255,.28)'; circ(x - r * .25 + sw, y - r * 1.75, r * .26); ctx.fill(); circ(x + r * .4 + sw, y - r * 1.3, r * .13); ctx.fill();
-}
-function drawMush(d) {
+} };
+SW.art.mush = { k: .4, colors: ['#ff6fa3', '#b57cff', '#ff9f43', '#5ec8ff'], draw(d) {
   const { x, y, r } = d, s = 1 + Math.sin(T * 2 + x) * .03;
   shadow(x, y + 2, r * .8);
   rr(x - r * .22, y - r * 1.1, r * .44, r * 1.12, r * .2); fs('#fbeed5');
@@ -714,73 +144,77 @@ function drawMush(d) {
   ctx.quadraticCurveTo(x, y - r * .82, x - r * s, y - r * 1.1); ctx.closePath(); fs(d.c);
   ctx.fillStyle = 'rgba(255,255,255,.85)';
   circ(x - r * .42, y - r * 1.4, r * .14); ctx.fill(); circ(x + r * .15, y - r * 1.62, r * .11); ctx.fill(); circ(x + r * .55, y - r * 1.27, r * .1); ctx.fill();
-}
-function drawRock(d) {
+} };
+SW.art.rock = { k: .85, colors: ['#a9a3c2'], draw(d) {
   const { x, y, r } = d; shadow(x, y + 2, r * 1.05);
   ctx.beginPath(); ctx.moveTo(x - r, y); ctx.quadraticCurveTo(x - r * 1.05, y - r * .95, x - r * .15, y - r * 1.05);
-  ctx.quadraticCurveTo(x + r * .95, y - r * 1.05, x + r, y - r * .05); ctx.quadraticCurveTo(x, y + r * .25, x - r, y); fs('#a9a3c2');
+  ctx.quadraticCurveTo(x + r * .95, y - r * 1.05, x + r, y - r * .05); ctx.quadraticCurveTo(x, y + r * .25, x - r, y); fs(d.c);
   ctx.fillStyle = 'rgba(255,255,255,.35)'; ell(x - r * .3, y - r * .7, r * .3, r * .16); ctx.fill();
-}
-function shard(x, y, w, h, a, c) {
-  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-  ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(-w, -h * .75); ctx.lineTo(0, -h); ctx.lineTo(w, -h * .75); ctx.lineTo(w, 0); ctx.closePath(); fs(c);
-  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.moveTo(-w * .6, -h * .1); ctx.lineTo(-w * .6, -h * .7); ctx.lineTo(-w * .1, -h * .86); ctx.lineTo(-w * .1, -h * .1); ctx.fill();
-  ctx.restore();
-}
-function drawSpire(d) {
+} };
+SW.art.spire = { k: .7, colors: ['#7de3f4', '#f59ad8', '#b79cff'], draw(d) {
   const { x, y, r } = d; shadow(x, y + 2, r * 1.1);
   shard(x - r * .5, y, r * .28, r * 1.6, -.35, d.c); shard(x + r * .5, y, r * .25, r * 1.4, .35, d.c); shard(x, y + 2, r * .36, r * 2.3, 0, d.c);
   const g = .5 + Math.sin(T * 2 + x) * .5; ctx.fillStyle = `rgba(255,255,255,${g * .8})`; star(x + r * .2, y - r * 2, 4 + g * 3);
-}
-function star(x, y, s) { ctx.beginPath(); ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y + s); ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill(); }
-function drawHut(d) {
-  const { x, y, r } = d; shadow(x, y + 4, r * 1.15);
-  ctx.beginPath(); ctx.moveTo(x - r, y); ctx.bezierCurveTo(x - r, y - r * 1.5, x + r, y - r * 1.5, x + r, y); ctx.closePath(); fs(d.c);
-  ctx.beginPath(); ctx.moveTo(x - r * .85, y - r * .62); ctx.quadraticCurveTo(x, y - r * 1.75, x + r * .85, y - r * .62); ctx.quadraticCurveTo(x, y - r * .85, x - r * .85, y - r * .62); fs('#e5a04f');
-  circ(x, y - r * 1.2, r * .12); fs('#ffd84d');
-  ctx.beginPath(); ctx.moveTo(x - r * .25, y); ctx.lineTo(x - r * .25, y - r * .42); ctx.arc(x, y - r * .42, r * .25, Math.PI, 0); ctx.lineTo(x + r * .25, y); fs('#5b3b6b');
-  circ(x + r * .58, y - r * .42, r * .13); fs('#ffe9a3');
-}
-function drawStall(d) {
-  const { x, y } = d; shadow(x, y + 4, 66);
-  rr(x - 58, y - 78, 8, 78, 3); fs('#a0673f'); rr(x + 50, y - 78, 8, 78, 3); fs('#a0673f');
-  rr(x - 64, y - 32, 128, 32, 6); fs('#c98a4b');
-  ctx.beginPath(); ctx.moveTo(x - 64, y - 16); ctx.lineTo(x + 64, y - 16); ctx.stroke();
-  for (let i = 0; i < 6; i++) { const ax = x - 68 + i * 22.6; ctx.beginPath(); ctx.moveTo(ax, y - 100); ctx.lineTo(ax + 22.6, y - 100); ctx.lineTo(ax + 22.6, y - 82); ctx.arc(ax + 11.3, y - 82, 11.3, 0, Math.PI); ctx.closePath(); fs(i % 2 ? '#fff4e0' : '#ff6b6b'); }
-  rr(x - 48, y - 46, 22, 14, 3); fs('#7fd3ff'); rr(x + 22, y - 48, 24, 16, 3); fs('#b6e27a');
-  shard(x - 8, y - 32, 5, 18, -.2, '#ff7ad9'); shard(x + 4, y - 32, 4, 14, .2, '#7de3f4');
-}
-function drawBush(b) {
-  const { x, y } = b; shadow(x, y + 2, 26);
-  puffy([[x - 12, y - 14, 14], [x + 12, y - 14, 14], [x, y - 24, 16]], '#3f9c63', 5);
-  if (b.n > 0) {
-    const g = .6 + Math.sin(T * 3 + x) * .4;
-    for (const [bx, by] of [[-10, -18], [8, -26], [12, -12], [-2, -10]]) {
-      ctx.fillStyle = `rgba(127,245,255,${.25 * g})`; circ(x + bx, y + by, 9); ctx.fill();
-      ctx.lineWidth = 2; circ(x + bx, y + by, 4.5); fs('#7ff5ff'); ctx.lineWidth = 3;
-    }
-  }
-}
-function drawCrystalItem(c) {
-  const b = Math.sin(T * 3 + c.x) * 3; shadow(c.x, c.y + 2, 10);
-  ctx.save(); ctx.translate(c.x, c.y - 16 + b);
-  ctx.fillStyle = 'rgba(255,122,217,.25)'; circ(0, 0, 18); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(9, -3); ctx.lineTo(0, 12); ctx.lineTo(-9, -3); ctx.closePath(); fs('#ff7ad9');
-  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(-4, -3); ctx.lineTo(0, 6); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#fff'; star(8, -12, 2 + Math.abs(Math.sin(T * 4 + c.y)) * 4);
-  ctx.restore();
-}
-function drawScrap(s) {
-  const b = Math.sin(T * 3 + s.x) * 2; shadow(s.x, s.y + 2, 18);
-  ctx.save(); ctx.translate(s.x, s.y - 12 + b); ctx.rotate(s.a);
+} };
+
+// ---------------------------------------------------------------- shared pickups (look names)
+SW.art.plate = { draw(s) { // a hull plate / generic scrap part
+  const b = bob(s.x, 2); shadow(s.x, s.y + 2, 18);
+  ctx.save(); ctx.translate(s.x, s.y - 12 + b); ctx.rotate(s.a || 0);
   ctx.fillStyle = 'rgba(255,255,255,.3)'; circ(0, 0, 24); ctx.fill();
   rr(-16, -11, 32, 22, 4); fs('#c7cbd6'); ctx.fillStyle = '#ff8a3d'; ctx.fillRect(-14, -3, 28, 6);
   ctx.fillStyle = OL; for (const [bx, by] of [[-11, -7], [11, -7], [-11, 7], [11, 7]]) { circ(bx, by, 1.8); ctx.fill(); }
   ctx.restore();
-}
+} };
+SW.art.gem = { draw(c) {
+  const b = bob(c.x), col = c.c || '#ff7ad9'; shadow(c.x, c.y + 2, 10);
+  ctx.save(); ctx.translate(c.x, c.y - 16 + b);
+  ctx.globalAlpha = .25; ctx.fillStyle = col; circ(0, 0, 18); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(9, -3); ctx.lineTo(0, 12); ctx.lineTo(-9, -3); ctx.closePath(); fs(col);
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(-4, -3); ctx.lineTo(0, 6); ctx.closePath(); ctx.fill();
+  sparkle(8, -12, c.y);
+  ctx.restore();
+} };
+SW.art.berrybush = { draw(b) { // a bush holding glowing berries until picked (b.n > 0)
+  const { x, y } = b; shadow(x, y + 2, 26);
+  puffy([[x - 12, y - 14, 14], [x + 12, y - 14, 14], [x, y - 24, 16]], '#3f9c63', 5);
+  if (b.n > 0) {
+    const g = .6 + Math.sin(T * 3 + x) * .4, col = b.c || '#7ff5ff';
+    for (const [bx, by] of [[-10, -18], [8, -26], [12, -12], [-2, -10]]) {
+      ctx.globalAlpha = .25 * g; ctx.fillStyle = col; circ(x + bx, y + by, 9); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.lineWidth = 2; circ(x + bx, y + by, 4.5); fs(col); ctx.lineWidth = 3;
+    }
+  }
+} };
+SW.art.dig = { draw(d) { // buried treasure: st 1 = being dug, 2 = revealed
+  ctx.fillStyle = '#a98353'; ell(d.x, d.y, 18, 8); ctx.fill();
+  if (d.st === 2) { icon('glims', d.x, d.y - 10 + Math.sin(T * 4) * 2); icon('glims', d.x + 9, d.y - 4); }
+} };
 
-// ---------------------------------------------------------------- characters
-function drawAstro(x, y, face, walk, moving, sc = 1, z = 0) {
+// ---------------------------------------------------------------- shared props
+SW.art.note = { draw(o) {
+  const { x, y } = o; shadow(x, y + 2, 14); ctx.save(); ctx.translate(x, y - 6); ctx.rotate(-.15); rr(-13, -9, 26, 18, 2); fs('#fff8e1');
+  ctx.strokeStyle = '#b0a3c9'; ctx.lineWidth = 2; for (let i = -4; i <= 4; i += 4) { ctx.beginPath(); ctx.moveTo(-8, i); ctx.lineTo(8, i); ctx.stroke(); }
+  ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; if (!o.read) sparkle(x + 12, y - 22);
+} };
+SW.art.switch = { draw(o) { // o.c = color, o.lit = engine sets it
+  const { x, y } = o;
+  shadow(x, y + 2, 16); rr(x - 12, y - 22, 24, 22, 5); fs('#8b90a8');
+  if (o.lit) { ctx.globalAlpha = .4; ctx.fillStyle = o.c; circ(x, y - 34, 18); ctx.fill(); ctx.globalAlpha = 1; }
+  shard(x, y - 20, 7, 24, 0, o.lit ? o.c : shade(o.c, -.35));
+} };
+SW.art.chest = { draw(o) { // o.open, o.full = engine sets them
+  const { x, y } = o; shadow(x, y + 2, 30);
+  rr(x - 26, y - 30, 52, 30, 5); fs('#a0673f');
+  if (o.open) { ctx.beginPath(); ctx.moveTo(x - 26, y - 30); ctx.lineTo(x - 22, y - 50); ctx.lineTo(x + 30, y - 50); ctx.lineTo(x + 26, y - 30); ctx.closePath(); fs('#8a5530'); if (o.full) { rr(x - 9, y - 40, 18, 12, 2); fs('#5be37a'); sparkle(x + 12, y - 46); } }
+  else { rr(x - 28, y - 38, 56, 12, 5); fs('#8a5530'); }
+  rr(x - 6, y - 24, 12, 12, 3); fs(o.open ? '#7dde7d' : '#ff5d5d');
+} };
+
+// ---------------------------------------------------------------- shared characters
+// The player: a little astronaut. z lifts the body (hops) while the shadow stays on the ground.
+SW.looks.astro = (e, x, y, sc = 1, o = {}) => {
+  const walk = e.walk || 0, moving = e.moving, z = e.z || 0, face = e.face || 1;
   const s = moving ? Math.sin(walk) : 0, b = moving ? Math.abs(Math.cos(walk)) * 3 : Math.sin(T * 2.5) * 1.2;
   ctx.save(); ctx.translate(x, y); ctx.scale(face * sc, sc); ctx.lineWidth = 3;
   shadow(0, 1, 17 - z * .1); ctx.translate(0, -z);
@@ -797,46 +231,61 @@ function drawAstro(x, y, face, walk, moving, sc = 1, z = 0) {
   ell(4, -57 - b, 11.5, 9.5); fs('#3b5fb0');
   ctx.fillStyle = 'rgba(255,255,255,.8)'; ell(8, -61 - b, 4, 2.6); ctx.fill(); circ(1, -53 - b, 1.5); ctx.fill();
   ctx.restore();
-}
-function drawBlib(n, x, y, sc = 1, lookX = 0) {
-  const t = T + n.ph, mv = n.moving, b = Math.abs(Math.sin(t * (mv ? 9 : 2.2))) * (mv ? 6 : 2.5);
-  const sq = 1 + Math.sin(t * (mv ? 18 : 4.4)) * .04, blink = (t % 3.7) < .13 ? .12 : 1;
-  if (n.acc === 'kid') sc *= .72;
+};
+
+// A "blib": round one-eyed local. look = { col, acc, kid }. Accessories come from SW.acc.
+SW.looks.blib = (n, x, y, sc = 1, o = {}) => {
+  const L = n.look, t = T + (n.ph || 0), mv = n.moving, b = Math.abs(Math.sin(t * (mv ? 9 : 2.2))) * (mv ? 6 : 2.5);
+  const sq = 1 + Math.sin(t * (mv ? 18 : 4.4)) * .04, blink = (t % 3.7) < .13 ? .12 : 1, lookX = o.lookX || 0;
+  if (L.kid) sc *= .72;
+  const dk = L.dk || (L.dk = shade(L.col, -.3)), lt = L.lt || (L.lt = shade(L.col, .45));
+  const acc = SW.acc[L.acc] || {}, w = Math.sin(t * 3) * 3;
   ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.lineWidth = 3;
   shadow(0, 1, 20);
-  if (n.acc === 'elder') { ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(30, -62); ctx.strokeStyle = OL; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#a0673f'; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3; circ(30, -66, 7); fs('#7ff5ff'); ctx.fillStyle = 'rgba(127,245,255,.3)'; circ(30, -66, 13 + Math.sin(T * 3) * 2); ctx.fill(); }
-  ell(-9, -3, 7, 4); fs(n.dk); ell(9, -3, 7, 4); fs(n.dk);
-  const w = Math.sin(t * 3) * 3;
-  if (n.acc !== 'trader') { ctx.beginPath(); ctx.moveTo(-7, -44 - b); ctx.quadraticCurveTo(-12, -56 - b, -14 + w, -62 - b); ctx.moveTo(7, -44 - b); ctx.quadraticCurveTo(12, -56 - b, 14 + w, -62 - b); ctx.stroke(); circ(-14 + w, -63 - b, 4); fs('#fff59d'); circ(14 + w, -63 - b, 4); fs('#fff59d'); }
-  ell(0, -26 - b, 22 * sq, 23 / sq); fs(n.col);
-  ctx.fillStyle = n.lt; ell(0, -17 - b, 13, 9); ctx.fill();
+  acc.back && acc.back(b, w);
+  ell(-9, -3, 7, 4); fs(dk); ell(9, -3, 7, 4); fs(dk);
+  if (!acc.noAntennae) { ctx.beginPath(); ctx.moveTo(-7, -44 - b); ctx.quadraticCurveTo(-12, -56 - b, -14 + w, -62 - b); ctx.moveTo(7, -44 - b); ctx.quadraticCurveTo(12, -56 - b, 14 + w, -62 - b); ctx.stroke(); circ(-14 + w, -63 - b, 4); fs('#fff59d'); circ(14 + w, -63 - b, 4); fs('#fff59d'); }
+  ell(0, -26 - b, 22 * sq, 23 / sq); fs(L.col);
+  ctx.fillStyle = lt; ell(0, -17 - b, 13, 9); ctx.fill();
   ctx.fillStyle = 'rgba(255,120,150,.35)'; ell(-13, -22 - b, 4, 2.5); ctx.fill(); ell(13, -22 - b, 4, 2.5); ctx.fill();
   ell(0, -32 - b, 9.5, 9.5 * blink); fs('#fff');
   if (blink > .5) { ctx.fillStyle = OL; circ(lookX * 3.5, -31.5 - b, 4.3); ctx.fill(); ctx.fillStyle = '#fff'; circ(lookX * 3.5 + 1.6, -33.2 - b, 1.5); ctx.fill(); }
   ctx.beginPath(); ctx.arc(0, -20 - b, 5, .25, Math.PI - .25); ctx.stroke();
-  if (n.acc === 'elder') { ctx.beginPath(); ctx.moveTo(-12, -19 - b); ctx.quadraticCurveTo(-8, 2 - b, 0, 6 - b); ctx.quadraticCurveTo(8, 2 - b, 12, -19 - b); ctx.quadraticCurveTo(0, -14 - b, -12, -19 - b); fs('#f4f5fb'); ell(-6, -42 - b, 5, 2.5); fs('#f4f5fb'); ell(6, -42 - b, 5, 2.5); fs('#f4f5fb'); }
-  if (n.acc === 'trader') { ctx.beginPath(); ctx.moveTo(-10, -45 - b); ctx.lineTo(-8, -60 - b); ctx.lineTo(8, -60 - b); ctx.lineTo(10, -45 - b); ctx.closePath(); fs('#d64545'); ctx.beginPath(); ctx.moveTo(0, -60 - b); ctx.quadraticCurveTo(10 + w, -62 - b, 12 + w, -50 - b); ctx.stroke(); circ(12 + w, -49 - b, 3); fs('#ffd84d'); ctx.beginPath(); ctx.moveTo(-6, -11 - b); ctx.quadraticCurveTo(0, -6 - b, 6, -11 - b); ctx.strokeStyle = '#ffd84d'; ctx.stroke(); ctx.strokeStyle = OL; }
-  if (n.acc === 'farmer') { ell(0, -46 - b, 25, 6); fs('#f2d06b'); ctx.beginPath(); ctx.ellipse(0, -47 - b, 13, 10, 0, Math.PI, 0); ctx.closePath(); fs('#f2d06b'); ctx.fillStyle = '#ff6b6b'; ctx.fillRect(-12, -51 - b, 24, 4); }
-  if (n.acc === 'goggles') { ctx.beginPath(); ctx.moveTo(-21, -44 - b); ctx.lineTo(21, -44 - b); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3; circ(-8, -45 - b, 6); fs('#8fd8ff'); circ(8, -45 - b, 6); fs('#8fd8ff'); }
+  acc.front && acc.front(b, w);
   ctx.restore();
-}
-function drawNib(x, y, sc = 1) {
-  const h = Math.abs(Math.sin(T * (nib.moving ? 11 : 3))) * (nib.moving ? 7 : 2);
-  ctx.save(); ctx.translate(x, y); ctx.scale(nib.face * sc, sc); shadow(0, 1, 12); ctx.translate(0, -h); ctx.lineWidth = 3;
+};
+
+// A fluffy critter (companions, pets). look = { col }
+SW.looks.fluff = (e, x, y, sc = 1) => {
+  const col = e.look.col, h = Math.abs(Math.sin(T * (e.moving ? 11 : 3))) * (e.moving ? 7 : 2);
+  ctx.save(); ctx.translate(x, y); ctx.scale((e.face || 1) * sc, sc); shadow(0, 1, 12); ctx.translate(0, -h); ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(-12, -6); ctx.quadraticCurveTo(-24, -10, -22, -20); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-9, -18); ctx.lineTo(-11, -32); ctx.lineTo(-2, -22); ctx.closePath(); fs('#ff9f43');
-  ctx.beginPath(); ctx.moveTo(9, -18); ctx.lineTo(11, -32); ctx.lineTo(2, -22); ctx.closePath(); fs('#ff9f43');
-  puffy([[0, -12, 12], [-7, -8, 7], [7, -8, 7], [0, -20, 6]], '#ff9f43', 5);
-  ctx.fillStyle = '#ffd3a1'; ell(2, -7, 6, 4); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-9, -18); ctx.lineTo(-11, -32); ctx.lineTo(-2, -22); ctx.closePath(); fs(col);
+  ctx.beginPath(); ctx.moveTo(9, -18); ctx.lineTo(11, -32); ctx.lineTo(2, -22); ctx.closePath(); fs(col);
+  puffy([[0, -12, 12], [-7, -8, 7], [7, -8, 7], [0, -20, 6]], col, 5);
+  ctx.fillStyle = shade(col, .5); ell(2, -7, 6, 4); ctx.fill();
   circ(-4, -14, 3.5); fs('#fff'); circ(5, -14, 3.5); fs('#fff');
   ctx.fillStyle = OL; circ(-3, -14, 1.7); ctx.fill(); circ(6, -14, 1.7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(2, -5); ctx.lineTo(4, -8); ctx.fill();
   ctx.restore();
-}
-function drawShip(s) {
+};
+
+// A hovering guard drone. Its searchlight cone is drawn on the ground by the engine.
+SW.looks.drone = (d) => {
+  const off = d.off, z = d.z + (off ? 0 : Math.sin(T * 5 + d.r) * 3);
+  shadow(d.x, d.y, 12); ctx.save(); ctx.translate(d.x, d.y - z - 12);
+  if (!off) { ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(0, -20); ctx.stroke(); const w = Math.cos(T * 40) * 16; ctx.beginPath(); ctx.moveTo(-w, -21); ctx.lineTo(w, -21); ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 3; }
+  circ(0, 0, 13); fs('#8b90a8'); ctx.fillStyle = 'rgba(255,255,255,.4)'; ell(-4, -5, 5, 3); ctx.fill();
+  circ((d.dx || 0) * 5, (d.dy || 0) * 3 + 1, 5.5); fs(off ? '#555' : d.alarm ? '#ff2b2b' : '#ff6b6b');
+  if (off) outlined('x_x', 0, -2, 10, '#fff', 'center');
+  ctx.restore();
+};
+
+// The player's ship. s = { x, y, ang, alt, fl (flame 0..1.3), wreck }
+SW.looks.ship = (s) => {
   const { x, y } = s;
   if (s.alt < 60) shadow(x, y + 8, s.wreck ? 85 : 55 - s.alt * .5);
-  if (s.wreck && state !== 'intro' || state === 'intro' && ST > 1.5) { ctx.fillStyle = '#b98f5e'; ell(x + 30, y + 6, 70, 18); ctx.fill(); }
+  if (s.wreck && s.landed) { ctx.fillStyle = '#b98f5e'; ell(x + 30, y + 6, 70, 18); ctx.fill(); }
   ctx.save(); ctx.translate(x, y - s.alt); ctx.rotate(s.ang); ctx.lineWidth = 3.5;
   if (s.fl > 0) {
     const f = s.fl * (1 + Math.sin(T * 40) * .15);
@@ -846,12 +295,13 @@ function drawShip(s) {
   ctx.beginPath(); ctx.moveTo(-26, 18); ctx.lineTo(-54, 74); ctx.lineTo(-20, 62); ctx.closePath(); fs('#ff5d5d');
   ctx.beginPath(); ctx.moveTo(26, 18); ctx.lineTo(54, 74); ctx.lineTo(20, 62); ctx.closePath(); fs('#ff5d5d');
   rr(-17, 58, 34, 16, 4); fs('#8b90a8');
-  ctx.beginPath(); ctx.moveTo(0, -84); ctx.bezierCurveTo(50, -52, 42, 40, 26, 64); ctx.lineTo(-26, 64); ctx.bezierCurveTo(-42, 40, -50, -52, 0, -84); ctx.closePath(); fs('#f4f5fb');
-  ctx.save(); ctx.clip();
+  const hull = () => { ctx.beginPath(); ctx.moveTo(0, -84); ctx.bezierCurveTo(50, -52, 42, 40, 26, 64); ctx.lineTo(-26, 64); ctx.bezierCurveTo(-42, 40, -50, -52, 0, -84); ctx.closePath(); };
+  hull(); fs('#f4f5fb');
+  ctx.save(); hull(); ctx.clip();
   ctx.fillStyle = '#ff5d5d'; ctx.fillRect(-60, -100, 120, 52); ctx.fillStyle = '#d9dbe8'; ctx.fillRect(10, -100, 50, 170);
   ctx.fillStyle = '#ff5d5d'; ctx.fillRect(-60, 32, 120, 9);
   ctx.restore();
-  ctx.beginPath(); ctx.moveTo(0, -84); ctx.bezierCurveTo(50, -52, 42, 40, 26, 64); ctx.lineTo(-26, 64); ctx.bezierCurveTo(-42, 40, -50, -52, 0, -84); ctx.closePath(); ctx.stroke();
+  hull(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(-36, -48); ctx.quadraticCurveTo(0, -40, 36, -48); ctx.stroke();
   ctx.lineWidth = 5; circ(0, -12, 15); fs('#7fd3ff'); ctx.lineWidth = 3.5;
   ctx.fillStyle = 'rgba(255,255,255,.8)'; ell(-5, -17, 5, 3.5); ctx.fill();
@@ -860,357 +310,248 @@ function drawShip(s) {
     ctx.fillStyle = 'rgba(40,30,50,.35)'; ell(-14, 18, 13, 9); ctx.fill(); ell(16, -30, 9, 7); ctx.fill();
     ctx.beginPath(); ctx.moveTo(20, 4); ctx.lineTo(28, 12); ctx.lineTo(22, 18); ctx.lineTo(31, 26); ctx.stroke();
     ctx.save(); ctx.translate(-30, -5); ctx.rotate(.5 + Math.sin(T * 2) * .05); rr(-4, 0, 16, 24, 3); fs('#c7cbd6'); ctx.restore();
-    if (Math.random() < .03) burst(x + R(-40, 40), y - R(20, 50), '#ffd84d', 4, 100);
   }
   ctx.restore();
-}
+};
 
-function drawKrax(k, x, y, sc = 1) {
-  const t = T, mv = k.moving, b = k.mode === 'sleep' ? Math.sin(t * 1.5) * 1.5 : Math.abs(Math.sin(t * (mv ? 10 : 2))) * (mv ? 4 : 2);
-  const z = k.z || 0, sleep = k.mode === 'sleep';
-  ctx.save(); ctx.translate(x, y); ctx.scale(sc * (k.face || 1), sc); ctx.lineWidth = 3;
-  shadow(0, 1, 26);
-  ctx.translate(0, -z - 8 - Math.sin(t * 4) * 2);
-  // hover sled
-  ctx.fillStyle = 'rgba(127,245,255,.35)'; ell(0, 4, 22, 6); ctx.fill();
-  rr(-26, -8, 52, 10, 5); fs('#8b90a8');
-  // legs
-  rr(-12, -26, 8, 20, 3); fs('#6f8a45'); rr(4, -26, 8, 20, 3); fs('#6f8a45');
-  // body
-  ctx.beginPath(); ctx.moveTo(-14, -24 - b); ctx.bezierCurveTo(-26, -40 - b, -18, -66 - b, 0, -66 - b); ctx.bezierCurveTo(18, -66 - b, 26, -40 - b, 14, -24 - b); ctx.closePath(); fs('#8fae5b');
-  rr(-10, -46 - b, 20, 16, 4); fs('#a0673f'); ctx.fillStyle = '#ffd84d'; font(11); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', 0, -37 - b);
-  // magnet arm
-  ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(14, -52 - b); ctx.lineTo(30, -40 - b); ctx.stroke(); ctx.lineWidth = 3;
-  ctx.save(); ctx.translate(33, -38 - b); ctx.rotate(sleep ? .3 : Math.sin(t * 6) * .3);
-  ctx.beginPath(); ctx.arc(0, 0, 11, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 9; ctx.strokeStyle = OL; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = '#ff5d5d'; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  ctx.restore();
-  // other arm
-  ctx.beginPath(); ctx.moveTo(-14, -52 - b); ctx.quadraticCurveTo(-28, -40 - b, -24, -28 - b); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3;
-  // head
-  ell(0, -80 - b, 19, 16); fs('#8fae5b');
-  // jaw grin
-  ctx.beginPath(); ctx.moveTo(-12, -74 - b); ctx.quadraticCurveTo(0, -62 - b, 12, -74 - b); ctx.closePath(); fs('#fff');
-  ctx.beginPath(); for (let i = -8; i <= 8; i += 4) { ctx.moveTo(i, -73 - b); ctx.lineTo(i, -68 - b); } ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 3;
-  // eye
-  if (sleep) { ctx.beginPath(); ctx.arc(2, -84 - b, 6, .2, Math.PI - .2); ctx.stroke(); }
-  else { ell(2, -85 - b, 8, 7); fs('#ffe066'); ctx.fillStyle = OL; circ(4, -84 - b, 3); ctx.fill(); ctx.beginPath(); ctx.moveTo(-8, -95 - b); ctx.lineTo(12, -91 - b); ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 3; }
-  // scrap crown
-  ctx.beginPath(); ctx.moveTo(-14, -92 - b); ctx.lineTo(-15, -106 - b); ctx.lineTo(-8, -99 - b); ctx.lineTo(-2, -110 - b); ctx.lineTo(4, -99 - b); ctx.lineTo(11, -106 - b); ctx.lineTo(13, -92 - b); ctx.closePath(); fs('#ffd84d');
-  circ(-2, -97 - b, 2.5); fs('#ff5d5d');
-  ctx.restore();
-  if (sleep && sc === 1) { ctx.globalAlpha = .5 + Math.sin(T * 2) * .4; outlined('z', x + 22, y - 110 - (T * 12 % 20), 14, '#fff', 'center'); outlined('Z', x + 34, y - 128 - (T * 12 % 20), 18, '#fff', 'center'); ctx.globalAlpha = 1; }
-}
-function drawCone(d) {
-  if (F.beaconOff) return;
-  const a = Math.atan2(d.dy, d.dx);
-  ctx.fillStyle = d.alarm ? 'rgba(255,90,90,.4)' : 'rgba(255,236,140,.33)';
-  ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.arc(d.x, d.y, CONE, a - CONE_A, a + CONE_A); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,236,140,.8)'; ctx.lineWidth = 2; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
-}
-function drawDrone(d) {
-  const z = d.z + (F.beaconOff ? 0 : Math.sin(T * 5 + d.r) * 3);
-  shadow(d.x, d.y, 12); ctx.save(); ctx.translate(d.x, d.y - z - 12);
-  if (!F.beaconOff) { ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(0, -20); ctx.stroke(); const w = Math.cos(T * 40) * 16; ctx.beginPath(); ctx.moveTo(-w, -21); ctx.lineTo(w, -21); ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 3; }
-  circ(0, 0, 13); fs('#8b90a8'); ctx.fillStyle = 'rgba(255,255,255,.4)'; ell(-4, -5, 5, 3); ctx.fill();
-  const ex = (d.dx || 0) * 5, ey = (d.dy || 0) * 3;
-  circ(ex, ey + 1, 5.5); fs(F.beaconOff ? '#555' : d.alarm ? '#ff2b2b' : '#ff6b6b');
-  if (F.beaconOff) { outlined('x_x', 0, -2, 10, '#fff', 'center'); }
-  ctx.restore();
-}
-function drawProp(o) {
-  const { x, y } = o;
-  if (o.kind === 'note') { shadow(x, y + 2, 14); ctx.save(); ctx.translate(x, y - 6); ctx.rotate(-.15); rr(-13, -9, 26, 18, 2); fs('#fff8e1'); ctx.strokeStyle = '#b0a3c9'; ctx.lineWidth = 2; for (let i = -4; i <= 4; i += 4) { ctx.beginPath(); ctx.moveTo(-8, i); ctx.lineTo(8, i); ctx.stroke(); } ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; if (!F.note) { ctx.fillStyle = '#fff'; star(x + 12, y - 22, 3 + Math.abs(Math.sin(T * 4)) * 4); } }
-  if (o.kind === 'switch') {
-    const lit = F.beaconOff || F.seq.includes(o.c);
-    shadow(x, y + 2, 16); rr(x - 12, y - 22, 24, 22, 5); fs('#8b90a8');
-    if (lit) { ctx.fillStyle = SW[o.c] + '66'; circ(x, y - 34, 18); ctx.fill(); }
-    shard(x, y - 20, 7, 24, 0, lit ? SW[o.c] : shade(SW[o.c], -.35));
-  }
-  if (o.kind === 'stash') {
-    shadow(x, y + 2, 30); const open = F.beaconOff;
-    rr(x - 26, y - 30, 52, 30, 5); fs('#a0673f');
-    if (open) { ctx.beginPath(); ctx.moveTo(x - 26, y - 30); ctx.lineTo(x - 22, y - 50); ctx.lineTo(x + 30, y - 50); ctx.lineTo(x + 26, y - 30); ctx.closePath(); fs('#8a5530'); if (!inv.chip) { rr(x - 9, y - 40, 18, 12, 2); fs('#5be37a'); ctx.fillStyle = '#fff'; star(x + 12, y - 46, 3 + Math.abs(Math.sin(T * 5)) * 4); } }
-    else { rr(x - 28, y - 38, 56, 12, 5); fs('#8a5530'); }
-    rr(x - 6, y - 24, 12, 12, 3); fs(open ? '#7dde7d' : '#ff5d5d');
-  }
-  if (o.kind === 'beacon') {
-    const on = !F.beaconOff;
-    shadow(x, y + 2, 40);
-    rr(x - 30, y - 26, 60, 26, 6); fs('#6d6780');
-    ctx.beginPath(); ctx.moveTo(x - 14, y - 26); ctx.lineTo(x - 6, y - 140); ctx.lineTo(x + 6, y - 140); ctx.lineTo(x + 14, y - 26); ctx.closePath(); fs('#8b90a8');
-    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x - 12 + i * 2, y - 40 - i * 25); ctx.lineTo(x + 12 - i * 2, y - 40 - i * 25); ctx.stroke(); }
-    ctx.beginPath(); ctx.ellipse(x, y - 148, 30, 12, 0, 0, Math.PI); ctx.closePath(); fs('#c7cbd6');
-    circ(x, y - 160, 9); fs(on ? (Math.sin(T * 8) > 0 ? '#ff5d5d' : '#ff9f9f') : '#555');
-    if (on) { ctx.strokeStyle = 'rgba(255,93,93,.6)'; for (let i = 0; i < 3; i++) { const k = (T * .8 + i / 3) % 1; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(x, y - 170 - k * 120, 20 + k * 60, 6 + k * 18, 0, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; ctx.strokeStyle = OL; }
-    ctx.fillStyle = '#ffd84d'; font(16); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', x, y - 12);
-  }
-}
-function drawTent(d) {
-  const { x, y, r } = d; shadow(x, y + 4, r * 1.2);
-  ctx.beginPath(); ctx.moveTo(x - r * 1.1, y); ctx.lineTo(x, y - r * 1.5); ctx.lineTo(x + r * 1.1, y); ctx.closePath(); fs('#a58c6a');
-  ctx.beginPath(); ctx.moveTo(x - r * .35, y); ctx.lineTo(x, y - r * .9); ctx.lineTo(x + r * .35, y); ctx.closePath(); fs('#4a3a5c');
-  rr(x - r * .8, y - r * .5, r * .3, r * .25, 3); fs('#c7cbd6'); rr(x + r * .45, y - r * .7, r * .25, r * .3, 3); fs('#7a9a55');
-  ctx.beginPath(); ctx.moveTo(x, y - r * 1.5); ctx.lineTo(x, y - r * 2.1); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x, y - r * 2.1); ctx.lineTo(x + 24 + Math.sin(T * 4) * 3, y - r * 2); ctx.lineTo(x, y - r * 1.85); ctx.closePath(); fs('#ff5d5d');
-}
-function drawJunk(d) {
-  const { x, y, r } = d; shadow(x, y + 2, r * 1.1);
-  rr(x - r, y - r * .7, r * .9, r * .7, 3); fs('#8b90a8');
-  circ(x + r * .4, y - r * .45, r * .45); fs('#5b5670'); circ(x + r * .4, y - r * .45, r * .15); fs('#c7cbd6');
-  rr(x - r * .6, y - r * 1.2, r * .8, r * .5, 3); fs('#ff9f43');
-  ctx.beginPath(); ctx.moveTo(x - r * .2, y - r * 1.2); ctx.lineTo(x + r * .3, y - r * 1.6); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3;
-}
-function drawClaw(c) {
-  const b = Math.sin(T * 3 + c.x) * 2; shadow(c.x, c.y + 2, 18);
-  ctx.save(); ctx.translate(c.x, c.y - 14 + b); ctx.rotate(.3);
-  ctx.fillStyle = 'rgba(255,93,93,.25)'; circ(0, 0, 24); ctx.fill();
-  ctx.beginPath(); ctx.arc(0, 0, 12, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 11; ctx.stroke(); ctx.lineWidth = 7; ctx.strokeStyle = '#ff5d5d'; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  ctx.fillStyle = '#fff'; star(12, -12, 2 + Math.abs(Math.sin(T * 4)) * 4);
-  ctx.restore();
-}
-function drawDig(d) {
-  if (d.st === 1) { ctx.fillStyle = '#a98353'; ell(d.x, d.y, 16, 7); ctx.fill(); }
-  if (d.st === 2) { ctx.fillStyle = '#a98353'; ell(d.x, d.y, 18, 8); ctx.fill(); icon('glims', d.x, d.y - 10 + Math.sin(T * 4) * 2); icon('glims', d.x + 9, d.y - 4); }
-}
-
-// ---------------------------------------------------------------- ground
-function drawGround(x0, y0, x1, y1) {
-  ctx.fillStyle = '#3f8f5c'; ctx.fillRect(x0 - 500, y0 - 500, x1 - x0 + 1000, y1 - y0 + 1000);
-  ctx.fillStyle = '#9bd56b'; ctx.fillRect(0, 0, WW, WH);
-  const vis = b => b.x + b.r > x0 && b.x - b.r < x1 && b.y + b.r > y0 && b.y - b.r < y1;
-  for (const g of ['m2', 'f', 'c']) {
-    const col = { m2: '#a6db74', f: '#6fbf8a', c: '#e7cdf0' }[g], edge = { m2: '#a6db74', f: '#62b07f', c: '#d6b2e4' }[g];
-    ctx.fillStyle = edge; for (const b of blobs) if (b.g === g && vis(b)) { circ(b.x, b.y, b.r + 10); ctx.fill(); }
-    ctx.fillStyle = col; for (const b of blobs) if (b.g === g && vis(b)) { circ(b.x, b.y, b.r); ctx.fill(); }
-  }
-  // paths + plaza
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  for (const [w, c] of [[58, '#d4b37a'], [46, '#ead29c']]) {
-    ctx.strokeStyle = c; ctx.lineWidth = w;
-    for (const ps of pathPts) { ctx.beginPath(); ps.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); }
-    ctx.fillStyle = c; circ(P.village.x, P.village.y, 165 + (w - 46) / 2); ctx.fill();
-  }
-  ctx.fillStyle = '#d4b37a'; ctx.globalAlpha = .5; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; circ(P.village.x + Math.cos(a) * 110, P.village.y + Math.sin(a) * 80, 6); ctx.fill(); } ctx.globalAlpha = 1;
-  ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  // crater at the crash site
-  ctx.fillStyle = '#c29c68'; ell(P.crash.x + 20, P.crash.y + 5, 150, 60); ctx.fill();
-  ctx.fillStyle = '#a98353'; ell(P.crash.x + 20, P.crash.y + 5, 110, 40); ctx.fill();
-  ctx.strokeStyle = '#b98f5e'; ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(P.crash.x - 420, P.crash.y - 320); ctx.lineTo(P.crash.x - 80, P.crash.y - 40); ctx.stroke();
-  ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  // Krax's camp and the gorge around it
-  if (vis({ x: K.x, y: K.y, r: GORGE + 60 })) {
-    ctx.fillStyle = '#cdbb9a'; circ(K.x, K.y, GORGE); ctx.fill();
-    ctx.fillStyle = '#bba783'; for (let i = 0; i < 9; i++) { const a = i * 2.1, r = 60 + (i * 37) % 170; ell(K.x + Math.cos(a) * r, K.y + Math.sin(a) * r, 30, 14); ctx.fill(); }
-    ctx.lineWidth = 66; ctx.strokeStyle = '#2b2340'; circ(K.x, K.y, GORGE); ctx.stroke();
-    ctx.lineWidth = 50; ctx.strokeStyle = '#3d2f63'; ctx.beginPath(); ctx.arc(K.x, K.y + 8, GORGE, 0, TAU); ctx.stroke();
-    ctx.lineWidth = 26; ctx.strokeStyle = '#1d1633'; ctx.beginPath(); ctx.arc(K.x, K.y + 14, GORGE, 0, TAU); ctx.stroke();
-    ctx.lineWidth = 3; ctx.strokeStyle = OL; circ(K.x, K.y, GORGE - 33); ctx.stroke(); circ(K.x, K.y, GORGE + 33); ctx.stroke();
-    // hop marker at the camp entrance
-    const m = kAt(GORGE + 52), m2 = kAt(GORGE - 52);
-    for (const q of [m, m2]) { ctx.fillStyle = 'rgba(255,216,77,.55)'; ell(q.x, q.y, 22, 10); ctx.fill(); ctx.stroke(); }
-  }
-  // lake
-  if (lake.some(c => vis(c))) {
-    ctx.fillStyle = '#e9d6a6'; for (const c of lake) { circ(c.x, c.y, c.r + 18); ctx.fill(); }
-    ctx.lineWidth = 6; for (const c of lake) { circ(c.x, c.y, c.r); ctx.stroke(); } ctx.lineWidth = 3;
-    ctx.fillStyle = '#5cc8e8'; for (const c of lake) { circ(c.x, c.y, c.r); ctx.fill(); }
-    ctx.fillStyle = '#7fd8f0'; for (const c of lake) { circ(c.x - 10, c.y - 10, c.r * .7); ctx.fill(); }
-    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 3;
-    for (let i = 0; i < 9; i++) { const c = lake[i % lake.length], a = i * 1.7, px = c.x + Math.cos(a) * c.r * .45, py = c.y + Math.sin(a) * c.r * .4, k = (T * .5 + i * .37) % 1;
-      ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(px, py, 10 + k * 26, 4 + k * 9, 0, 0, TAU); ctx.stroke(); }
-    ctx.globalAlpha = 1; ctx.strokeStyle = OL;
-    // lily pads
-    for (const [lx, ly] of [[620, 560], [880, 700], [700, 760], [560, 690]]) { ctx.beginPath(); ctx.arc(lx, ly + Math.sin(T + lx) * 2, 14, .4, TAU - .1); ctx.lineTo(lx, ly + Math.sin(T + lx) * 2); ctx.closePath(); fs('#5cbf6a'); }
-  }
-  // tufts and flowers
-  ctx.lineWidth = 2.2;
-  for (const t of tufts) {
-    if (t.x < x0 || t.x > x1 || t.y < y0 || t.y > y1) continue;
-    if (t.k) { ctx.fillStyle = t.c; for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; circ(t.x + Math.cos(a) * 4, t.y + Math.sin(a) * 4, 3); ctx.fill(); } ctx.fillStyle = '#ffd84d'; circ(t.x, t.y, 2.5); ctx.fill(); }
-    else { ctx.strokeStyle = t.g === 'c' ? '#c9a2d8' : t.g === 'f' ? '#4c9c6c' : '#6fb04f'; ctx.beginPath(); ctx.moveTo(t.x - 6, t.y - 6); ctx.lineTo(t.x - 2, t.y); ctx.lineTo(t.x, t.y - 9); ctx.lineTo(t.x + 2, t.y); ctx.lineTo(t.x + 6, t.y - 6); ctx.stroke(); }
-  }
-  ctx.strokeStyle = OL; ctx.lineWidth = 3;
-}
-
-// ---------------------------------------------------------------- frame
-function camT() { const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake; ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM, DPR * (VW / 2 - (cam.x + sx) * ZOOM), DPR * (VH / 2 - (cam.y + sy) * ZOOM)); }
-const uiT = () => ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-function draw() {
-  uiRects = [];
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  if (state === 'title') return drawTitle();
-  if (state === 'end') return drawEnd();
-  camT();
-  const hw = VW / 2 / ZOOM, hh = VH / 2 / ZOOM, x0 = cam.x - hw - 80, x1 = cam.x + hw + 80, y0 = cam.y - hh - 60, y1 = cam.y + hh + 160;
-  drawGround(x0, y0, x1, y1);
-  const L = [];
-  const inV = (x, y) => x > x0 && x < x1 && y > y0 && y < y1 + 60;
-  for (const d of decor) if (inV(d.x, d.y)) L.push(d);
-  for (const i of items) if (!i.taken && inV(i.x, i.y)) L.push(i);
-  for (const n of npcs) if (inV(n.x, n.y)) L.push(n);
-  if (!pl.hidden) L.push(pl);
-  L.push(nib, ship);
-  if (inV(K.x, K.y) || state === 'launch' || krax.mode === 'chase' || krax.mode === 'retreat') { if (state !== 'launch' || krax.cameo) L.push(krax); }
-  for (const o of props) if (inV(o.x, o.y)) L.push(o);
-  for (const d of drones) if (inV(d.x, d.y)) L.push(d);
-  for (const d of digs) if (d.st && d.st < 3 && inV(d.x, d.y)) L.push(d);
-  L.sort((a, b) => a.y - b.y);
-  for (const d of drones) if (inV(d.x, d.y)) drawCone(d);
-  for (const o of L) {
-    ctx.strokeStyle = OL; ctx.lineWidth = 3;
-    if (o === pl) { if (pl.inv > 0 && (T * 12 | 0) % 2) continue; drawAstro(pl.x, pl.y, pl.face, pl.walk, pl.moving, 1, pl.z || 0); }
-    else if (o === krax) drawKrax(krax, krax.x, krax.y);
-    else if (o.isDrone) drawDrone(o);
-    else if (o.kind === 'dig') drawDig(o);
-    else if (o.kind === 'claw') drawClaw(o);
-    else if (props.includes(o)) drawProp(o);
-    else if (o === nib) drawNib(nib.x, nib.y);
-    else if (o === ship) drawShip(ship);
-    else if (o.kind === 'npc') drawBlib(o, o.x, o.y, 1, clamp((pl.x - o.x) / 120, -1, 1));
-    else if (o.kind === 'bush') drawBush(o);
-    else if (o.kind === 'crystal') drawCrystalItem(o);
-    else if (o.kind === 'scrap') drawScrap(o);
-    else ({ tree: drawTree, mush: drawMush, rock: drawRock, spire: drawSpire, hut: drawHut, stall: drawStall, tent: drawTent, junk: drawJunk })[o.type](o);
-  }
-  // fireflies
-  for (const f of fireflies) { const fx = f.x + Math.sin(T * .7 + f.p) * 30, fy = f.y + Math.cos(T * .9 + f.p * 2) * 20; if (!inV(fx, fy)) continue; const a = .5 + Math.sin(T * 3 + f.p) * .5; ctx.fillStyle = `rgba(255,250,170,${a * .35})`; circ(fx, fy, 7); ctx.fill(); ctx.fillStyle = `rgba(255,250,200,${a})`; circ(fx, fy, 2.2); ctx.fill(); }
-  // particles
-  for (const p of parts) {
-    const a = clamp(p.life / p.max, 0, 1);
-    if (p.type === 'spark') { ctx.fillStyle = p.c; ctx.globalAlpha = a; star(p.x, p.y, p.r + 1.5); }
-    else { ctx.globalAlpha = a * (p.type === 'smoke' ? .55 : .8); ctx.fillStyle = p.c; circ(p.x, p.y, p.r); ctx.fill(); }
-  }
-  ctx.globalAlpha = 1;
-  // name tags / prompts
-  if (state === 'play' && !dlg) {
-    for (const n of npcs) if (dist(pl.x, pl.y, n.x, n.y) < 160) tag(n.name, n.x, n.y - (n.acc === 'kid' ? 62 : 80), near === n);
-    if (dist(pl.x, pl.y, ship.x, ship.y) < 220) tag(missing().length ? 'Your ship (check)' : 'Your ship: ready!', ship.x, ship.y - 95, near === ship);
-    if (F.nib === 'lost' && dist(pl.x, pl.y, nib.x, nib.y) < 200) tag('Nibbles?', nib.x, nib.y - 45, false);
-    // objective arrow
-    const g = goal();
-    if (g.o && !showMap) {
-      const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy);
-      if (d > 150) {
-        const a = Math.atan2(dy, dx), pr = 58 + Math.sin(T * 5) * 5;
-        ctx.save(); ctx.translate(pl.x + Math.cos(a) * pr, pl.y - 30 + Math.sin(a) * pr); ctx.rotate(a);
-        ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); fs('#ffd84d'); ctx.restore();
-      }
-    }
-  }
-  for (const f of floats) { ctx.globalAlpha = clamp(f.life, 0, 1); outlined(f.t, f.x, f.y, 17, f.c, 'center'); }
-  ctx.globalAlpha = 1;
-  uiT();
-  if (state === 'launch' && LT > 4.5) { const a = clamp((LT - 4.5) / 3.5, 0, 1); ctx.fillStyle = `rgba(20,15,43,${a})`; ctx.fillRect(0, 0, VW, VH); drawStars(a); }
-  if (state === 'intro' && ST < .6) { ctx.fillStyle = `rgba(20,15,43,${1 - ST / .6})`; ctx.fillRect(0, 0, VW, VH); }
-  if (state === 'play' || (state === 'intro' && dlg)) drawHUD();
-  if (dlg) drawDialog();
-}
-function outlined(t, x, y, s, c, align = 'left') {
-  font(s); ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = OL; ctx.strokeText(t, x, y); ctx.fillStyle = c; ctx.fillText(t, x, y); ctx.lineWidth = 3;
-}
-function tag(t, x, y, active) {
-  font(14); const w = ctx.measureText(t).width + 18 + (active ? 30 : 0);
-  ctx.lineWidth = 2.5; rr(x - w / 2, y - 13, w, 26, 13); fs(active ? '#fff7d6' : 'rgba(255,255,255,.85)');
-  ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (active) { ctx.fillText(t, x + 14, y + 1); rr(x - w / 2 + 5, y - 9, 22, 18, 6); fs('#ffd84d'); ctx.fillStyle = OL; font(12); ctx.fillText(isTouch ? '👆' : 'E', x - w / 2 + 16, y + 1); }
-  else ctx.fillText(t, x, y + 1);
-  ctx.lineWidth = 3;
-}
-function panel(x, y, w, h, c = 'rgba(255,250,240,.93)') { ctx.lineWidth = 3; ctx.strokeStyle = OL; rr(x, y, w, h, 14); fs(c); }
-
-// ---------------------------------------------------------------- HUD
-function icon(k, x, y) {
-  ctx.save(); ctx.translate(x, y); ctx.lineWidth = 2;
-  if (k === 'glims') { ctx.fillStyle = '#ffd84d'; ctx.strokeStyle = OL; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4 : 9, a = i / 10 * TAU - Math.PI / 2; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
-  if (k === 'crystal') { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, -2); ctx.lineTo(0, 9); ctx.lineTo(-6, -2); ctx.closePath(); fs('#ff7ad9'); }
-  if (k === 'berry') { circ(0, 0, 6); fs('#7ff5ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 1.5); ctx.fill(); }
+// Small HUD icons. Items name their icon in planet data: icon: 'star' | 'gem' | 'berry' | ...
+function icon(k, x, y, col) {
+  ctx.save(); ctx.translate(x, y); ctx.lineWidth = 2; ctx.strokeStyle = OL;
+  if (k === 'glims' || k === 'star') { ctx.fillStyle = col || '#ffd84d'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4 : 9, a = i / 10 * TAU - Math.PI / 2; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (k === 'gem') { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, -2); ctx.lineTo(0, 9); ctx.lineTo(-6, -2); ctx.closePath(); fs(col || '#ff7ad9'); }
+  else if (k === 'berry') { circ(0, 0, 6); fs(col || '#7ff5ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 1.5); ctx.fill(); }
+  else { circ(0, 0, 7); fs(col || '#c7cbd6'); }
   ctx.restore(); ctx.lineWidth = 3;
 }
-function drawHUD() {
-  const sm = VW < 640;
-  // inventory
-  font(17); const its = [['glims', inv.glims], ['crystal', inv.crystal], ['berry', inv.berry]];
-  let w = 16; for (const [, n] of its) w += 30 + ctx.measureText(String(n)).width + 6;
-  panel(12, 12, w, 40); let x = 28;
-  for (const [k, n] of its) { icon(k, x, 32); ctx.fillStyle = OL; font(17); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(n, x + 14, 33); x += 30 + ctx.measureText(String(n)).width + 6; }
-  // quest log
-  if (F.introDone) {
-    const c = chapter();
-    const L = [[`Ch.${c}: ${CH[c]}`, null, true],
-      [`Hull plates ${inv.scrap}/3`, inv.scrap >= 3], ['Fuel Cell', !!inv.fuel], ['Thruster Coil', !!inv.coil], ['Nav Chip', !!inv.chip]];
-    L.push([!F.claw ? 'Why did my ship fall?' : !F.metMoru ? 'Clue: a magnet claw marked K' : !F.beaconOff ? "Stop Krax's Grabber Beacon" : 'Beacon shut down!', F.beaconOff, false, true]);
-    if (F.pip) L.push([F.pip === 2 ? "Pip's glowberries" : `Pip's glowberries ${Math.min(5, inv.berry)}/5`, F.pip === 2, false, true]);
-    if (F.grob) L.push([F.grob === 2 ? 'Nibbles found (now your pal!)' : F.nib === 'follow' ? 'Bring Nibbles to Grob' : 'Find Nibbles', F.grob === 2, false, true]);
-    if (F.note && !F.beaconOff) L.push(['Note: not blue first; pink right after yellow', false, false, true]);
-    if (logOpen === null) logOpen = !sm;
-    if (!logOpen) { const n = [inv.scrap >= 3, inv.fuel, inv.coil, inv.chip].filter(Boolean).length; L.length = 1; L[0] = [sm ? `Ch.${c} · parts ${n}/4 ▾` : `Ch.${c}: ${CH[c]}  ·  parts ${n}/4  ▾`, null, true]; }
-    const fs_ = sm ? 13 : 15, lh = fs_ + 8; font(fs_);
-    let qw = 0; for (const l of L) qw = Math.max(qw, ctx.measureText(l[0]).width); qw += 44;
-    const qx = VW - qw - 12, qh = L.length * lh + 16 + (L.length > 1 && L.some(l => l[3]) ? 6 : 0);
-    if (!(sm && dlg)) {
-      const qy = sm ? 60 : 12; panel(qx, qy, qw, qh); let y = qy + 8 + lh / 2, sep = false; uiRects.push({ x: qx, y: qy, w: qw, h: qh, f: () => { logOpen = !logOpen; } });
-      for (const [t, done, head, side] of L) {
-        if (side && !sep) { sep = true; y += 6; ctx.fillStyle = 'rgba(43,35,64,.2)'; ctx.fillRect(qx + 12, y - lh / 2 - 3, qw - 24, 2); }
-        font(fs_, head ? 'bold' : 'normal'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        if (head) { ctx.fillStyle = '#d64545'; ctx.fillText('★ ' + t, qx + 12, y); }
-        else { ctx.lineWidth = 2; rr(qx + 14, y - 7, 14, 14, 4); fs(done ? '#7dde7d' : '#fff'); if (done) { ctx.beginPath(); ctx.moveTo(qx + 17, y); ctx.lineTo(qx + 20, y + 4); ctx.lineTo(qx + 26, y - 4); ctx.stroke(); } ctx.fillStyle = done ? 'rgba(43,35,64,.45)' : OL; ctx.fillText(t, qx + 34, y + 1); }
-        y += lh;
-      }
-    }
+
+// ===== src/engine/world.js =====
+// =====================================================================
+//  World builder: turns a planet description into a runtime world W.
+//  The planet file only lists points, regions, paths, water, chasms,
+//  decor and entities; everything here is generic.
+// =====================================================================
+let W = null; // the current world
+
+// Resolve a position spec: 'pointName' | {at, dx, dy} | {at, r, a (radians)} | {at, r, toward: 'point'} | {x, y}
+function at(spec) {
+  if (!spec) return null;
+  if (typeof spec === 'string') { const p = W.pt[spec]; if (!p) throw new Error('Unknown point: ' + spec); return { x: p.x, y: p.y }; }
+  if (spec.at !== undefined) {
+    const c = at(spec.at);
+    if (spec.toward !== undefined) { const t = at(spec.toward), dx = t.x - c.x, dy = t.y - c.y, l = Math.hypot(dx, dy) || 1; return { x: c.x + dx / l * spec.r, y: c.y + dy / l * spec.r }; }
+    if (spec.r !== undefined) return { x: c.x + Math.cos(spec.a) * spec.r, y: c.y + Math.sin(spec.a) * spec.r };
+    return { x: c.x + (spec.dx || 0), y: c.y + (spec.dy || 0) };
   }
-  // objective banner
-  if (state === 'play' && !dlg) {
-    const g = goal(); font(sm ? 14 : 16); const t = '➤ ' + g.t, tw = Math.min(VW - 24, ctx.measureText(t).width + 28);
-    panel(VW / 2 - tw / 2, VH - (sm ? 74 : 82), tw, 34, 'rgba(43,35,64,.85)'); ctx.fillStyle = '#ffd84d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, VH - (sm ? 57 : 65), VW - 40);
-    const hint = isTouch ? 'Tap to walk · tap locals to talk' : (F.boots ? 'WASD: move · E: talk · Space: hop · M: map · Q: quests · X: sound' : 'WASD / arrows: move · E: talk · M: map · Q: quests · X: sound');
-    outlined(hint, VW / 2, VH - (sm ? 26 : 30), 13, '#ffffff', 'center');
-  }
-  // buttons (map, sound)
-  if (state === 'play') {
-    const by = F.introDone ? 12 + 0 : 12; const bx0 = 12, byy = 60;
-    btn(bx0, byy, '🗺', () => { showMap = !showMap; });
-    btn(bx0 + 46, byy, muted ? '🔇' : '🔊', () => { muted = !muted; });
-    if (F.boots && isTouch) { const s = 64, x = VW - s - 16, y = VH - s - 100; panel(x, y, s, s, '#ffd84d'); outlined('HOP', x + s / 2, y + s / 2 + 1, 16, '#fff', 'center'); uiRects.push({ x, y, w: s, h: s, f: hop }); }
-    void by;
-  }
-  // toasts
-  let ty = 110; for (const t of toasts) { const a = clamp(t.life * 2, 0, 1), s = 1 + Math.max(0, t.life - 2.9) * 1.5; ctx.globalAlpha = a; font(20 * s); outlined(t.t, VW / 2, ty, 22, '#ffd84d', 'center'); ty += 34; } ctx.globalAlpha = 1;
-  if (chapT > 0) {
-    const a = clamp(Math.min(chapT, 3.5 - chapT) * 2.5, 0, 1); ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, VH * .36, VW, 96);
-    outlined(`CHAPTER ${F.ch}`, VW / 2, VH * .36 + 28, 16, '#bfe3ff', 'center');
-    outlined(CH[F.ch], VW / 2, VH * .36 + 62, Math.min(36, VW / 14), '#ffd84d', 'center'); ctx.globalAlpha = 1;
-  }
-  if (showMap) drawMap();
-}
-function btn(x, y, t, f) { panel(x, y, 38, 38); font(18, 'normal'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = OL; ctx.fillText(t, x + 19, y + 21); uiRects.push({ x, y, w: 38, h: 38, f }); }
-function drawMap() {
-  const s = Math.min((VW - 40) / WW, (VH - 140) / WH), mw = WW * s, mh = WH * s, mx = (VW - mw) / 2, my = (VH - mh) / 2 + 10;
-  ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, 0, VW, VH);
-  panel(mx - 10, my - 44, mw + 20, mh + 54, '#fff4dc');
-  outlined('Map of Verdalis', VW / 2, my - 22, 18, '#ffd84d', 'center');
-  ctx.save(); rr(mx, my, mw, mh, 8); ctx.clip();
-  ctx.fillStyle = '#9bd56b'; ctx.fillRect(mx, my, mw, mh);
-  for (const b of blobs) { if (b.g === 'm2') continue; ctx.fillStyle = b.g === 'f' ? '#6fbf8a' : '#e7cdf0'; circ(mx + b.x * s, my + b.y * s, b.r * s); ctx.fill(); }
-  ctx.strokeStyle = '#ead29c'; ctx.lineWidth = Math.max(3, 40 * s);
-  for (const ps of pathPts) { ctx.beginPath(); ps.forEach((p, i) => i ? ctx.lineTo(mx + p.x * s, my + p.y * s) : ctx.moveTo(mx + p.x * s, my + p.y * s)); ctx.stroke(); }
-  ctx.fillStyle = '#5cc8e8'; for (const c of lake) { circ(mx + c.x * s, my + c.y * s, c.r * s); ctx.fill(); }
-  ctx.fillStyle = 'rgba(43,35,64,.25)'; for (const d of decor) if (d.type !== 'hut') { circ(mx + d.x * s, my + d.y * s, Math.max(1.2, d.r * s * .7)); ctx.fill(); }
-  ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; rr(mx, my, mw, mh, 8); ctx.stroke();
-  const lab = (t, x, y) => outlined(t, mx + x * s, my + y * s, 13, '#fff', 'center');
-  lab('Crash site', P.crash.x, P.crash.y + 90); lab('Blib village', P.village.x, P.village.y + 180); lab('Lake', P.lake.x, P.lake.y);
-  lab('Mushroom forest', P.forest.x, P.forest.y); lab('Crystal fields', P.crystal.x, P.crystal.y); lab("Krax's camp", K.x, K.y);
-  ctx.strokeStyle = '#3d2f63'; ctx.lineWidth = Math.max(3, 60 * s); circ(mx + K.x * s, my + K.y * s, GORGE * s); ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
-  const g = goal(); if (g.o) { const p = .5 + Math.sin(T * 6) * .5; ctx.fillStyle = '#ffd84d'; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
-  ctx.fillStyle = '#ff5d5d'; circ(mx + pl.x * s, my + pl.y * s, 6); fs('#ff5d5d');
-  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● next goal    (M or tap to close)', VW / 2, my + mh + 2 - 0 + 0 > VH ? VH - 10 : my + mh - 8 + 0 + 22 - 22 + 0 + 0 + 12 - 12 + 0);
+  return { x: spec.x, y: spec.y };
 }
 
-// ---------------------------------------------------------------- dialogue box
+function buildWorld(P) {
+  seedRng(P.seed || 1);
+  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
+  for (const k in P.points) W.pt[k] = { ...P.points[k] };
+
+  // ---- paths (quadratic curves sampled into points)
+  for (const [a, b, bend = 0] of P.paths || []) {
+    const A = at(a), B = at(b), mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, dx = B.x - A.x, dy = B.y - A.y, l = Math.hypot(dx, dy);
+    const cx = mx - dy / l * bend, cy = my + dx / l * bend, pts = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push({ x: u * u * A.x + 2 * u * t * cx + t * t * B.x, y: u * u * A.y + 2 * u * t * cy + t * t * B.y }); }
+    W.paths.push(pts);
+  }
+  // ---- water (blobs of circles) and chasms (rings you can only hop over)
+  for (const w of P.water || []) {
+    const c = at(w.at);
+    for (const [dx, dy, r] of w.blobs) W.water.push({ x: c.x + dx, y: c.y + dy, r });
+    for (const [dx, dy] of w.pads || []) W.pads.push({ x: c.x + dx, y: c.y + dy });
+  }
+  for (const ch of P.chasms || []) { const c = at(ch.at); W.chasms.push({ ...ch, x: c.x, y: c.y }); }
+
+  // ---- colliders from water and chasms
+  for (const c of W.water) W.col.push({ x: c.x, y: c.y, r: c.r - 14 });
+  for (const ch of W.chasms) { const n = Math.ceil(TAU * ch.r / 28); for (let i = 0; i < n; i++) { const a = i / n * TAU; W.col.push({ x: ch.x + Math.cos(a) * ch.r, y: ch.y + Math.sin(a) * ch.r, r: 22, chasm: true }); } }
+
+  // ---- fixed decor (huts, stalls, tents...), then scattered nature
+  for (const d of P.decor || []) {
+    if (d.ring) { const c = at(d.at); for (const a of d.ring.angles) { const t = a * Math.PI / 180; addDecor(d.type, c.x + Math.cos(t) * d.ring.r, c.y + Math.sin(t) * d.ring.r, d.r, d); } }
+    else { const p = at(d.pos || d); addDecor(d.type, p.x, p.y, typeof d.r === 'number' ? d.r : R(d.r[0], d.r[1]), d); }
+  }
+  const S = P.scatter || {};
+  for (let i = 0; i < (S.tries || 1500); i++) {
+    const x = R(40, W.w - 40), y = R(40, W.h - 40), reg = regionAt(x, y), table = reg.scatter || [], q = rnd();
+    let acc = 0, row = null; for (const r of table) { acc += r[1]; if (q < acc) { row = r; break; } }
+    if (!row) continue;
+    const r = R(row[2], row[3]); if (!isFree(x, y, r)) continue;
+    addDecor(row[0], x, y, r);
+  }
+  // dense border so the world feels closed
+  if (S.border !== false) {
+    const border = (x, y) => { const reg = regionAt(x, y); if (!inWater(x, y, 30) && !nearChasm(x, y, 60)) addDecor(reg.border || 'tree', x, y, R(30, 42)); };
+    for (let x = 20; x < W.w; x += 75) { border(x + R(-15, 15), R(5, 35)); border(x + R(-15, 15), W.h - R(5, 35)); }
+    for (let y = 60; y < W.h - 40; y += 75) { border(R(5, 35), y + R(-15, 15)); border(W.w - R(5, 35), y + R(-15, 15)); }
+  }
+  // ---- ground: region blobs + grass tufts and flowers
+  for (const reg of P.regions || []) {
+    const c = at(reg.at);
+    for (let i = 0; i < (reg.blobs || 14); i++) { const a = rnd() * TAU, d = R(0, reg.spread || reg.r * .7); W.blobs.push({ x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d * .8, r: R(140, 235), reg }); }
+  }
+  for (let i = 0; i < 10; i++) W.blobs.push({ x: R(0, W.w), y: R(0, W.h), r: R(120, 220), reg: { ground: P.base.ground2 || P.base.ground, edge: P.base.ground2 || P.base.ground } });
+  for (let i = 0; i < (P.tufts || 1400); i++) {
+    const x = R(0, W.w), y = R(0, W.h); if (inWater(x, y, 25) || nearPath(x, y, 30) || nearChasm(x, y, 45)) continue;
+    const reg = regionAt(x, y);
+    W.tufts.push({ x, y, k: rnd() < (reg.flowers ?? .3) ? 1 : 0, g: reg.tuft || '#6fb04f', c: spick(P.flowers || ['#fff2a8', '#ffb3d1', '#ffffff', '#c9b6ff']) });
+  }
+
+  // ---- pickups: { id, look, item, n, near, rad, min, ... }
+  for (const pk of P.pickups || []) {
+    for (let i = 0; i < (pk.n || 1); i++) {
+      const p = pk.pos ? at(pk.pos) : freeSpot(at(pk.near), pk.rad || 300, pk.min || 0);
+      W.items.push({ ...pk, ...p, kind: 'pickup', idx: W.items.length, a: R(-.6, .6), stays: !!pk.stays, n: 1, taken: false });
+    }
+  }
+  for (const d of P.digs || []) W.digs.push({ ...freeSpot(at(d), 120), st: 0, kind: 'dig' });
+
+  // ---- characters and props
+  for (const n of P.npcs || []) { const p = at(n.pos); W.npcs.push({ ...n, kind: 'npc', x: p.x, y: p.y, sx: p.x, sy: p.y, ph: Math.random() * 9, look: { ...n.look } }); }
+  for (const o of P.props || []) { const p = at(o.pos); W.props.push({ ...o, x: p.x, y: p.y }); if (o.solid) W.col.push({ x: p.x, y: p.y - 6, r: o.solid }); }
+  for (const d of P.patrols || []) W.patrols.push({ ...d, c: at(d.around), x: 0, y: 0, dx: 0, dy: 0, z: 34, a: d.a || 0, kind: 'patrol' });
+  if (P.companion) { const p = at(P.companion.pos); W.companion = { ...P.companion, kind: 'companion', x: p.x, y: p.y, sx: p.x, sy: p.y, look: { ...P.companion.look } }; }
+  if (P.rival) { const p = at(P.rival.home); W.rival = { ...P.rival, kind: 'rival', x: p.x, y: p.y, hx: p.x, hy: p.y, t: 0, stun: 0, z: 0, face: -1 }; }
+  const sp = at(P.ship.pos); W.ship = { kind: 'ship', name: 'Your ship', x: sp.x, y: sp.y, ang: P.ship.ang ?? 1.25, alt: 0, fl: 0, wreck: true, landed: true };
+  W.shipCol = { x: sp.x, y: sp.y, r: 70 }; W.col.push(W.shipCol);
+  rnd = Math.random;
+  return W;
+}
+
+function addDecor(type, x, y, r, extra = {}) {
+  const art = SW.art[type]; if (!art) throw new Error('No art for decor type: ' + type);
+  const reg = regionAt(x, y), cols = (reg.colors && reg.colors[type]) || (W.P.colors && W.P.colors[type]) || art.colors || ['#ccc'];
+  const d = { type, x, y, r, c: extra.c || spick(cols), kind: 'decor' };
+  W.decor.push(d);
+  const k = extra.k ?? art.k ?? .6; if (k > 0) W.col.push({ x, y: y - (art.colY || 0) * r, r: r * k });
+  return d;
+}
+function regionAt(x, y) { for (const reg of W.P.regions || []) { const c = at(reg.at); if (dist(x, y, c.x, c.y) < reg.r) return reg; } return W.P.base; }
+function inWater(x, y, m = 0) { return W.water.some(c => dist(x, y, c.x, c.y) < c.r + m); }
+function nearChasm(x, y, m) { return W.chasms.some(c => Math.abs(dist(x, y, c.x, c.y) - c.r) < m); }
+function insideChasm(x, y, ch = W.chasms[0], m = 0) { return ch && dist(x, y, ch.x, ch.y) < ch.r + m; }
+function nearPath(x, y, d) { for (const ps of W.paths) for (const p of ps) if (Math.abs(p.x - x) < d && Math.abs(p.y - y) < d && dist(p.x, p.y, x, y) < d) return true; return false; }
+function isFree(x, y, r, gap = 10) {
+  if (x < 30 || y < 30 || x > W.w - 30 || y > W.h - 30) return false;
+  if (nearPath(x, y, r + 40) || inWater(x, y, r + 30)) return false;
+  for (const ch of W.chasms) if (dist(x, y, ch.x, ch.y) < ch.r + 60 + r) return false;
+  for (const [p, c] of W.P.clear || []) { const q = at(p); if (dist(x, y, q.x, q.y) < c + r) return false; }
+  for (const d of W.decor) if (Math.abs(d.x - x) < 120 && dist(x, y, d.x, d.y) < r + d.r + gap) return false;
+  return true;
+}
+function freeSpot(c, rad, minD = 0) {
+  for (let k = 0; k < 400; k++) {
+    const a = rnd() * TAU, d = R(minD, rad), x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d;
+    if (x > 80 && y > 80 && x < W.w - 80 && y < W.h - 80 && !inWater(x, y, 30) && !W.chasms.some(ch => dist(x, y, ch.x, ch.y) < ch.r + 60)
+      && !W.col.some(o => dist(x, y, o.x, o.y) < o.r + 40) && !W.items.some(i => dist(x, y, i.x, i.y) < 90)) return { x, y };
+  }
+  return { x: c.x, y: c.y };
+}
+function collide(o, r) {
+  for (let it = 0; it < 2; it++) for (const c of W.col) {
+    const dx = o.x - c.x, dy = o.y - c.y; if (Math.abs(dx) > c.r + r || Math.abs(dy) > c.r + r) continue;
+    const d = Math.hypot(dx, dy) || 1, m = c.r + r; if (d < m) { o.x = c.x + dx / d * m; o.y = c.y + dy / d * m; }
+  }
+  o.x = clamp(o.x, 45, W.w - 45); o.y = clamp(o.y, 45, W.h - 30);
+}
+
+// ---------------------------------------------------------------- ground painter
+function drawGround(x0, y0, x1, y1) {
+  const P = W.P;
+  ctx.fillStyle = P.base.outside || '#3f8f5c'; ctx.fillRect(x0 - 500, y0 - 500, x1 - x0 + 1000, y1 - y0 + 1000);
+  ctx.fillStyle = P.base.ground; ctx.fillRect(0, 0, W.w, W.h);
+  const vis = b => b.x + b.r > x0 && b.x - b.r < x1 && b.y + b.r > y0 && b.y - b.r < y1;
+  const groups = new Map(); for (const b of W.blobs) { if (!groups.has(b.reg)) groups.set(b.reg, []); groups.get(b.reg).push(b); }
+  for (const [reg, bs] of groups) {
+    ctx.fillStyle = reg.edge || reg.ground; for (const b of bs) if (vis(b)) { circ(b.x, b.y, b.r + 10); ctx.fill(); }
+    ctx.fillStyle = reg.ground; for (const b of bs) if (vis(b)) { circ(b.x, b.y, b.r); ctx.fill(); }
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const pc = P.pathColors || ['#d4b37a', '#ead29c'];
+  for (const [w, c] of [[58, pc[0]], [46, pc[1]]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    for (const ps of W.paths) { ctx.beginPath(); ps.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); }
+    ctx.fillStyle = c; for (const pl of P.plazas || []) { const c2 = at(pl.at); circ(c2.x, c2.y, pl.r + (w - 46) / 2); ctx.fill(); }
+  }
+  ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  if (P.paintGround) P.paintGround(vis); // planet-specific ground details (craters, camp floors...)
+  for (const ch of W.chasms) {
+    if (!vis({ x: ch.x, y: ch.y, r: ch.r + 60 })) continue;
+    ctx.fillStyle = ch.floor || '#cdbb9a'; circ(ch.x, ch.y, ch.r); ctx.fill();
+    ctx.lineWidth = 66; ctx.strokeStyle = OL; circ(ch.x, ch.y, ch.r); ctx.stroke();
+    ctx.lineWidth = 50; ctx.strokeStyle = '#3d2f63'; ctx.beginPath(); ctx.arc(ch.x, ch.y + 8, ch.r, 0, TAU); ctx.stroke();
+    ctx.lineWidth = 26; ctx.strokeStyle = '#1d1633'; ctx.beginPath(); ctx.arc(ch.x, ch.y + 14, ch.r, 0, TAU); ctx.stroke();
+    ctx.lineWidth = 3; ctx.strokeStyle = OL; circ(ch.x, ch.y, ch.r - 33); ctx.stroke(); circ(ch.x, ch.y, ch.r + 33); ctx.stroke();
+    if (ch.entry) for (const r of [ch.r + 52, ch.r - 52]) { const q = at({ at: { x: ch.x, y: ch.y }, r, toward: ch.entry }); ctx.fillStyle = 'rgba(255,216,77,.55)'; ell(q.x, q.y, 22, 10); ctx.fill(); ctx.stroke(); }
+  }
+  if (W.water.some(vis)) {
+    ctx.fillStyle = P.shore || '#e9d6a6'; for (const c of W.water) { circ(c.x, c.y, c.r + 18); ctx.fill(); }
+    ctx.lineWidth = 6; for (const c of W.water) { circ(c.x, c.y, c.r); ctx.stroke(); } ctx.lineWidth = 3;
+    ctx.fillStyle = '#5cc8e8'; for (const c of W.water) { circ(c.x, c.y, c.r); ctx.fill(); }
+    ctx.fillStyle = '#7fd8f0'; for (const c of W.water) { circ(c.x - 10, c.y - 10, c.r * .7); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(255,255,255,.7)';
+    for (let i = 0; i < 9; i++) { const c = W.water[i % W.water.length], a = i * 1.7, px = c.x + Math.cos(a) * c.r * .45, py = c.y + Math.sin(a) * c.r * .4, k = (T * .5 + i * .37) % 1;
+      ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(px, py, 10 + k * 26, 4 + k * 9, 0, 0, TAU); ctx.stroke(); }
+    ctx.globalAlpha = 1; ctx.strokeStyle = OL;
+    for (const p of W.pads) { const y = p.y + Math.sin(T + p.x) * 2; ctx.beginPath(); ctx.arc(p.x, y, 14, .4, TAU - .1); ctx.lineTo(p.x, y); ctx.closePath(); fs('#5cbf6a'); }
+  }
+  ctx.lineWidth = 2.2;
+  for (const t of W.tufts) {
+    if (t.x < x0 || t.x > x1 || t.y < y0 || t.y > y1) continue;
+    if (t.k) { ctx.fillStyle = t.c; for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; circ(t.x + Math.cos(a) * 4, t.y + Math.sin(a) * 4, 3); ctx.fill(); } ctx.fillStyle = '#ffd84d'; circ(t.x, t.y, 2.5); ctx.fill(); }
+    else { ctx.strokeStyle = t.g; ctx.beginPath(); ctx.moveTo(t.x - 6, t.y - 6); ctx.lineTo(t.x - 2, t.y); ctx.lineTo(t.x, t.y - 9); ctx.lineTo(t.x + 2, t.y); ctx.lineTo(t.x + 6, t.y - 6); ctx.stroke(); }
+  }
+  ctx.strokeStyle = OL; ctx.lineWidth = 3;
+}
+
+// ===== src/engine/dialog.js =====
+// =====================================================================
+//  Dialogue. A conversation is a list of pages:
+//    'plain text'                               - the speaker says it
+//    { t: 'text', w: SELF }                     - someone else says it (SELF = the player)
+//    { t: 'text', f: () => {...} }              - runs f when the player continues
+//    { t: 'question', o: [{ t: 'answer', f: () => nextPagesOrNull }] }
+//  Keep pages short: two or three lines each, never a wall of text.
+// =====================================================================
+const SELF = { name: 'You', look: 'astro' };
+let dlg = null;
+function say(who, pages) { if (!pages || !pages.length) return; dlg = { who, pages: pages.map(p => typeof p === 'string' ? { t: p } : p), i: 0, ch: 0, sel: 0 }; }
+const page = () => dlg.pages[dlg.i];
+function dlgAdvance() {
+  const p = page();
+  if (dlg.ch < p.t.length) { dlg.ch = p.t.length; return; }
+  if (p.o) return dlgChoose(dlg.sel);
+  const cur = dlg; if (p.f) p.f(); if (dlg !== cur) return;
+  dlg.i++; dlg.ch = 0; dlg.sel = 0; if (dlg.i >= dlg.pages.length) dlg = null;
+}
+function dlgChoose(k) {
+  const p = page(); if (!p.o || !p.o[k]) return;
+  if (dlg.ch < p.t.length) { dlg.ch = p.t.length; return; }
+  const who = dlg.who, r = p.o[k].f ? p.o[k].f() : null;
+  if (G.state !== 'play' && G.state !== 'intro') { dlg = null; return; }
+  if (r && r.length) say(who, r); else dlg = null;
+}
+function updateDialog(dt) {
+  if (!dlg) return;
+  const p = page(), before = dlg.ch | 0; dlg.ch = Math.min(p.t.length, dlg.ch + dt * 55);
+  if ((dlg.ch | 0) !== before && (dlg.ch | 0) % 3 === 0) snd('blip');
+}
 function wrap(t, maxW) {
   const words = t.split(' '), lines = []; let cur = '';
   for (const w of words) { const test = cur ? cur + ' ' + w : w; if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = w; } else cur = test; }
   if (cur) lines.push(cur); return lines;
+}
+function drawPortrait(who, cx, cy, size) {
+  const sc = size / 96;
+  ctx.save(); circ(cx, cy, size / 2);
+  ctx.fillStyle = who.look === 'astro' ? '#bfe3ff' : shade((who.look && who.look.col) || '#ffffff', .6); ctx.fill(); ctx.clip();
+  if (who.look === 'astro') SW.looks.astro({ face: 1 }, cx, cy + 88 * sc, 1.25 * sc);
+  else if (who.kind === 'rival') SW.looks[who.style]({ ...who, z: 0, mode: 'awake', moving: false, face: 1 }, cx - 4 * sc, cy + 80 * sc, .9 * sc);
+  else SW.looks[who.style || 'blib'](who, cx, cy + 46 * sc + (who.look && who.look.kid ? -6 * sc : 0), 1.35 * sc * (who.look && who.look.kid ? 1.3 : 1), {});
+  ctx.restore(); ctx.lineWidth = 4; circ(cx, cy, size / 2); ctx.stroke(); ctx.lineWidth = 3;
 }
 function drawDialog() {
   const p = page(), who = p.w || dlg.who, sm = VW < 640;
@@ -1221,27 +562,18 @@ function drawDialog() {
   const bh = Math.max(por + 30, 46 + full.length * lh + (opts ? opts.length * (lh + 12) + 8 : 10));
   const bx = (VW - bw) / 2, by = VH - bh - 14;
   panel(bx, by, bw, bh, '#fffaf0');
-  // portrait
-  const pcx = bx + 16 + por / 2, pcy = by + 16 + por / 2;
-  ctx.save(); circ(pcx, pcy, por / 2); ctx.fillStyle = who.astro ? '#bfe3ff' : shade(who.col || '#ffffff', .6); ctx.fill(); ctx.clip();
-  const sc = por / 96;
-  if (who.astro) drawAstro(pcx, pcy + 58 * sc + 30 * sc, 1, 0, false, 1.25 * sc);
-  else if (who.kind === 'krax') drawKrax({ ...krax, z: 0, mode: 'awake', moving: false, face: 1 }, pcx - 4 * sc, pcy + 80 * sc, .9 * sc);
-  else drawBlib(who, pcx, pcy + 46 * sc + (who.acc === 'kid' ? -6 * sc : 0), 1.35 * sc * (who.acc === 'kid' ? 1.3 : 1), 0);
-  ctx.restore(); ctx.lineWidth = 4; circ(pcx, pcy, por / 2); ctx.stroke(); ctx.lineWidth = 3;
-  // name
+  drawPortrait(who, bx + 16 + por / 2, by + 16 + por / 2, por);
   font(sm ? 14 : 16); const nm = who.name, nw = ctx.measureText(nm).width + 22;
-  rr(bx + por + 30, by - 14, nw, 28, 12); fs(who.astro ? '#ffd84d' : (who.col || '#ffd84d'));
+  rr(bx + por + 30, by - 14, nw, 28, 12); fs(who.look === 'astro' ? '#ffd84d' : (who.tag || (who.look && who.look.col) || '#ffd84d'));
   ctx.fillStyle = OL; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(nm, bx + por + 41, by + 1);
-  // text (typewriter, wrapped on the full text so lines don't jump)
   font(fsz, 'normal'); ctx.fillStyle = OL; ctx.textBaseline = 'top';
-  let used = 0;
+  let used = 0; // wrap on the full text so lines don't jump while typing
   full.forEach((ln, i) => { const part = shown.slice(used, used + ln.length); used += ln.length + 1; ctx.fillText(part, bx + por + 34, by + 26 + i * lh); });
   if (opts) {
     let oy = by + 30 + full.length * lh + 4;
     opts.forEach((o, k) => {
-      const ox = bx + por + 30, ow = bw - por - 46, oh = lh + 6, sel = dlg.sel === k;
-      ctx.lineWidth = 2.5; rr(ox, oy, ow, oh, 10); fs(sel ? '#ffd84d' : '#f1e9ff');
+      const ox = bx + por + 30, ow = bw - por - 46, oh = lh + 6;
+      ctx.lineWidth = 2.5; rr(ox, oy, ow, oh, 10); fs(dlg.sel === k ? '#ffd84d' : '#f1e9ff');
       font(fsz - 1); ctx.fillStyle = OL; ctx.textBaseline = 'middle'; ctx.fillText(`${k + 1}. ${o.t}`, ox + 12, oy + oh / 2 + 1);
       uiRects.push({ x: ox, y: oy, w: ow, h: oh, f: () => dlgChoose(k) });
       oy += oh + 6;
@@ -1252,53 +584,977 @@ function drawDialog() {
   }
 }
 
+// ===== src/engine/hud.js =====
+// =====================================================================
+//  HUD: inventory, quest log, objective banner, buttons, toasts,
+//  chapter banner and the map. Everything is drawn on the canvas.
+// =====================================================================
+let uiRects = [], logOpen = null, showMap = false, chapT = 0;
+const toasts = [];
+function toast(t) { toasts.push({ t, life: 3.2 }); }
+function btn(x, y, t, f, w = 38) { panel(x, y, w, 38); font(18, 'normal'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = OL; ctx.fillText(t, x + w / 2, y + 21); uiRects.push({ x, y, w, h: 38, f }); }
+
+function questLines() {
+  const P = W.P, c = chapterNow(), L = [[`Ch.${c}: ${P.chapters[c - 1].title}`, null, 'head']];
+  for (const [k, n] of Object.entries(P.ship.parts)) { const it = P.items[k]; L.push([n > 1 ? `${it.name}s ${Math.min(n, S.inv[k] || 0)}/${n}` : it.name, (S.inv[k] || 0) >= n]); }
+  for (const l of (P.log ? P.log(S, game) : [])) if (l) L.push([l[0], l[1], 'side']);
+  return L;
+}
+function drawHUD() {
+  const P = W.P, sm = VW < 640;
+  // inventory row
+  font(17); const its = (P.hud || []).map(k => [k, S.inv[k] || 0]);
+  let w = 16; for (const [, n] of its) w += 30 + ctx.measureText(String(n)).width + 6;
+  panel(12, 12, w, 40); let x = 28;
+  for (const [k, n] of its) { const it = P.items[k]; icon(it.icon, x, 32, it.col); ctx.fillStyle = OL; font(17); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(n, x + 14, 33); x += 30 + ctx.measureText(String(n)).width + 6; }
+  // quest log (collapsible; starts collapsed on phones)
+  if (S.f.introDone && !(sm && dlg)) {
+    let L = questLines();
+    if (logOpen === null) logOpen = !sm;
+    if (!logOpen) {
+      const c = chapterNow(), parts = Object.entries(P.ship.parts), n = parts.filter(([k, v]) => (S.inv[k] || 0) >= v).length;
+      L = [[sm ? `Ch.${c} · parts ${n}/${parts.length} ▾` : `Ch.${c}: ${P.chapters[c - 1].title}  ·  parts ${n}/${parts.length}  ▾`, null, 'head']];
+    }
+    const fsz = sm ? 13 : 15, lh = fsz + 8; font(fsz);
+    let qw = 0; for (const l of L) qw = Math.max(qw, ctx.measureText(l[0]).width); qw += 44;
+    const hasSide = L.some(l => l[2] === 'side'), qx = VW - qw - 12, qy = sm ? 60 : 12, qh = L.length * lh + 16 + (hasSide ? 6 : 0);
+    panel(qx, qy, qw, qh); uiRects.push({ x: qx, y: qy, w: qw, h: qh, f: () => { logOpen = !logOpen; } });
+    let y = qy + 8 + lh / 2, sep = false;
+    for (const [t, done, kind] of L) {
+      if (kind === 'side' && !sep) { sep = true; y += 6; ctx.fillStyle = 'rgba(43,35,64,.2)'; ctx.fillRect(qx + 12, y - lh / 2 - 3, qw - 24, 2); }
+      font(fsz, kind === 'head' ? 'bold' : 'normal'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      if (kind === 'head') { ctx.fillStyle = '#d64545'; ctx.fillText('★ ' + t, qx + 12, y); }
+      else { ctx.lineWidth = 2; rr(qx + 14, y - 7, 14, 14, 4); fs(done ? '#7dde7d' : '#fff'); if (done) { ctx.beginPath(); ctx.moveTo(qx + 17, y); ctx.lineTo(qx + 20, y + 4); ctx.lineTo(qx + 26, y - 4); ctx.stroke(); } ctx.fillStyle = done ? 'rgba(43,35,64,.45)' : OL; ctx.fillText(t, qx + 34, y + 1); }
+      y += lh;
+    }
+  }
+  // objective banner + controls hint
+  if (G.state === 'play' && !dlg) {
+    const g = goal(); font(sm ? 14 : 16); const t = '➤ ' + g.t, tw = Math.min(VW - 24, ctx.measureText(t).width + 28);
+    panel(VW / 2 - tw / 2, VH - (sm ? 74 : 82), tw, 34, 'rgba(43,35,64,.85)'); ctx.fillStyle = '#ffd84d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, VH - (sm ? 57 : 65), VW - 40);
+    const gk = ownedGadgets().map(gd => `${gd.keyName}: ${gd.verb}`).join(' · ');
+    const hint = isTouch ? 'Tap to walk · tap locals to talk' : `WASD: move · E: talk${gk ? ' · ' + gk : ''} · M: map · Q: quests · X: sound`;
+    outlined(hint, VW / 2, VH - (sm ? 26 : 30), 13, '#ffffff', 'center');
+  }
+  // buttons
+  if (G.state === 'play') {
+    btn(12, 60, '🗺', () => { showMap = !showMap; });
+    btn(58, 60, muted ? '🔇' : '🔊', () => { muted = !muted; });
+    if (isTouch) ownedGadgets().forEach((gd, i) => { const s = 64, x = VW - s - 16, y = VH - s - 100 - i * (s + 12); panel(x, y, s, s, '#ffd84d'); outlined(gd.button, x + s / 2, y + s / 2 + 1, 16, '#fff', 'center'); uiRects.push({ x, y, w: s, h: s, f: () => gd.use() }); });
+  }
+  // toasts + chapter banner
+  let ty = 110; for (const t of toasts) { ctx.globalAlpha = clamp(t.life * 2, 0, 1); outlined(t.t, VW / 2, ty, 22, '#ffd84d', 'center'); ty += 34; } ctx.globalAlpha = 1;
+  if (chapT > 0) {
+    ctx.globalAlpha = clamp(Math.min(chapT, 3.5 - chapT) * 2.5, 0, 1);
+    ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, VH * .36, VW, 96);
+    outlined(`CHAPTER ${S.ch}`, VW / 2, VH * .36 + 28, 16, '#bfe3ff', 'center');
+    outlined(P.chapters[S.ch - 1].title, VW / 2, VH * .36 + 62, Math.min(36, VW / 14), '#ffd84d', 'center'); ctx.globalAlpha = 1;
+  }
+  if (showMap) drawMap();
+}
+function drawMap() {
+  const P = W.P, s = Math.min((VW - 40) / W.w, (VH - 140) / W.h), mw = W.w * s, mh = W.h * s, mx = (VW - mw) / 2, my = (VH - mh) / 2 + 10;
+  ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, 0, VW, VH);
+  panel(mx - 10, my - 44, mw + 20, mh + 54, '#fff4dc');
+  outlined(`Map of ${P.name}`, VW / 2, my - 22, 18, '#ffd84d', 'center');
+  ctx.save(); rr(mx, my, mw, mh, 8); ctx.clip();
+  ctx.fillStyle = P.base.ground; ctx.fillRect(mx, my, mw, mh);
+  for (const b of W.blobs) { ctx.fillStyle = b.reg.ground; circ(mx + b.x * s, my + b.y * s, b.r * s); ctx.fill(); }
+  ctx.strokeStyle = (P.pathColors || [, '#ead29c'])[1]; ctx.lineWidth = Math.max(3, 40 * s);
+  for (const ps of W.paths) { ctx.beginPath(); ps.forEach((p, i) => i ? ctx.lineTo(mx + p.x * s, my + p.y * s) : ctx.moveTo(mx + p.x * s, my + p.y * s)); ctx.stroke(); }
+  ctx.fillStyle = '#5cc8e8'; for (const c of W.water) { circ(mx + c.x * s, my + c.y * s, c.r * s); ctx.fill(); }
+  ctx.strokeStyle = '#3d2f63'; ctx.lineWidth = Math.max(3, 60 * s); for (const ch of W.chasms) { circ(mx + ch.x * s, my + ch.y * s, ch.r * s); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(43,35,64,.25)'; for (const d of W.decor) { circ(mx + d.x * s, my + d.y * s, Math.max(1.2, d.r * s * .7)); ctx.fill(); }
+  ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; rr(mx, my, mw, mh, 8); ctx.stroke();
+  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(t, mx + q.x * s, my + q.y * s, 13, '#fff', 'center'); }
+  const g = goal(); if (g.o) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
+  circ(mx + pl.x * s, my + pl.y * s, 6); fs('#ff5d5d');
+  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● next goal    (M or tap to close)', VW / 2, my + mh + 2);
+}
+
+// ===== src/engine/gadgets.js =====
+// =====================================================================
+//  Gadgets carry over between planets (they live in the profile save).
+//  A planet hands one out with game.grantGadget('hopboots'); later
+//  planets can then design puzzles around it.
+//  Add a new gadget here: { name, keyName, key, button, verb, use() }.
+// =====================================================================
+SW.gadgets.hopboots = {
+  name: 'Hop-Boots', key: ' ', keyName: 'Space', button: 'HOP', verb: 'hop',
+  // Hop ~130 px in the walking direction, over chasms and small obstacles.
+  use() {
+    if (pl.hop || dlg || G.state !== 'play') return;
+    for (const d of [130, 110, 90, 70]) {
+      const ex = pl.x + pl.dx * d, ey = pl.y + pl.dy * d;
+      if (ex < 45 || ey < 45 || ex > W.w - 45 || ey > W.h - 30) continue;
+      if (W.col.some(c => dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
+      pl.hop = { k: 0, sx: pl.x, sy: pl.y, ex, ey }; moveT = pend = null;
+      snd('hop'); puff(pl.x, pl.y, '#ffffff', 6, 'dust', 60, 7); return;
+    }
+    snd('nope'); floatText("Can't land there!", '#fff');
+  },
+  // Called every frame while hopping.
+  update(dt) {
+    const h = pl.hop; h.k = Math.min(1, h.k + dt / .5);
+    pl.x = h.sx + (h.ex - h.sx) * h.k; pl.y = h.sy + (h.ey - h.sy) * h.k; pl.z = Math.sin(h.k * Math.PI) * 60;
+    if (h.k >= 1) { pl.hop = null; pl.z = 0; puff(pl.x, pl.y, '#e9d6a6', 8, 'dust', 80, 8); snd('land'); }
+  },
+  // Tap-to-walk into a chasm edge hops over it automatically.
+  onBlocked() { if (W.col.some(c => c.chasm && dist(pl.x, pl.y, c.x, c.y) < c.r + 30)) this.use(); },
+};
+const ownedGadgets = () => (profile.gadgets || []).map(id => SW.gadgets[id]).filter(Boolean);
+const hasGadget = id => (profile.gadgets || []).includes(id);
+
+// ===== src/planets/01-verdalis.js =====
+// =====================================================================
+//  EPISODE 1 - VERDALIS: "The Shipwreck of Verdalis"
+//  A planet = data (layout, characters, items) + small story scripts
+//  (talk, goals, chapters). Scripts receive (s, g):
+//    s = this planet's saved state: s.inv (items), s.f (story flags)
+//    g = the game API (give, take, has, say, toast, setRival, ...)
+//  See docs/ADDING_A_PLANET.md.
+// =====================================================================
+
+// ---------------------------------------------------------------- planet-only art
+SW.art.hut = { k: .9, colY: .3, colors: ['#f7c873', '#f59ad8', '#8fd3ff', '#b6e27a'], draw(d) {
+  const { x, y, r } = d; shadow(x, y + 4, r * 1.15);
+  ctx.beginPath(); ctx.moveTo(x - r, y); ctx.bezierCurveTo(x - r, y - r * 1.5, x + r, y - r * 1.5, x + r, y); ctx.closePath(); fs(d.c);
+  ctx.beginPath(); ctx.moveTo(x - r * .85, y - r * .62); ctx.quadraticCurveTo(x, y - r * 1.75, x + r * .85, y - r * .62); ctx.quadraticCurveTo(x, y - r * .85, x - r * .85, y - r * .62); fs('#e5a04f');
+  circ(x, y - r * 1.2, r * .12); fs('#ffd84d');
+  ctx.beginPath(); ctx.moveTo(x - r * .25, y); ctx.lineTo(x - r * .25, y - r * .42); ctx.arc(x, y - r * .42, r * .25, Math.PI, 0); ctx.lineTo(x + r * .25, y); fs('#5b3b6b');
+  circ(x + r * .58, y - r * .42, r * .13); fs('#ffe9a3');
+} };
+SW.art.stall = { k: .6, draw(d) {
+  const { x, y } = d; shadow(x, y + 4, 66);
+  rr(x - 58, y - 78, 8, 78, 3); fs('#a0673f'); rr(x + 50, y - 78, 8, 78, 3); fs('#a0673f');
+  rr(x - 64, y - 32, 128, 32, 6); fs('#c98a4b');
+  ctx.beginPath(); ctx.moveTo(x - 64, y - 16); ctx.lineTo(x + 64, y - 16); ctx.stroke();
+  for (let i = 0; i < 6; i++) { const ax = x - 68 + i * 22.6; ctx.beginPath(); ctx.moveTo(ax, y - 100); ctx.lineTo(ax + 22.6, y - 100); ctx.lineTo(ax + 22.6, y - 82); ctx.arc(ax + 11.3, y - 82, 11.3, 0, Math.PI); ctx.closePath(); fs(i % 2 ? '#fff4e0' : '#ff6b6b'); }
+  rr(x - 48, y - 46, 22, 14, 3); fs('#7fd3ff'); rr(x + 22, y - 48, 24, 16, 3); fs('#b6e27a');
+  shard(x - 8, y - 32, 5, 18, -.2, '#ff7ad9'); shard(x + 4, y - 32, 4, 14, .2, '#7de3f4');
+} };
+SW.art.tent = { k: .8, draw(d) {
+  const { x, y, r } = d; shadow(x, y + 4, r * 1.2);
+  ctx.beginPath(); ctx.moveTo(x - r * 1.1, y); ctx.lineTo(x, y - r * 1.5); ctx.lineTo(x + r * 1.1, y); ctx.closePath(); fs('#a58c6a');
+  ctx.beginPath(); ctx.moveTo(x - r * .35, y); ctx.lineTo(x, y - r * .9); ctx.lineTo(x + r * .35, y); ctx.closePath(); fs('#4a3a5c');
+  rr(x - r * .8, y - r * .5, r * .3, r * .25, 3); fs('#c7cbd6'); rr(x + r * .45, y - r * .7, r * .25, r * .3, 3); fs('#7a9a55');
+  ctx.beginPath(); ctx.moveTo(x, y - r * 1.5); ctx.lineTo(x, y - r * 2.1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y - r * 2.1); ctx.lineTo(x + 24 + Math.sin(T * 4) * 3, y - r * 2); ctx.lineTo(x, y - r * 1.85); ctx.closePath(); fs('#ff5d5d');
+} };
+SW.art.junk = { k: .8, draw(d) {
+  const { x, y, r } = d; shadow(x, y + 2, r * 1.1);
+  rr(x - r, y - r * .7, r * .9, r * .7, 3); fs('#8b90a8');
+  circ(x + r * .4, y - r * .45, r * .45); fs('#5b5670'); circ(x + r * .4, y - r * .45, r * .15); fs('#c7cbd6');
+  rr(x - r * .6, y - r * 1.2, r * .8, r * .5, 3); fs('#ff9f43');
+  ctx.beginPath(); ctx.moveTo(x - r * .2, y - r * 1.2); ctx.lineTo(x + r * .3, y - r * 1.6); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3;
+} };
+SW.art.claw = { draw(c) {
+  const b = bob(c.x, 2); shadow(c.x, c.y + 2, 18);
+  ctx.save(); ctx.translate(c.x, c.y - 14 + b); ctx.rotate(.3);
+  ctx.fillStyle = 'rgba(255,93,93,.25)'; circ(0, 0, 24); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, 12, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 11; ctx.stroke(); ctx.lineWidth = 7; ctx.strokeStyle = '#ff5d5d'; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  sparkle(12, -12);
+  ctx.restore();
+} };
+SW.art.beacon = { draw(o) { // o.on set by state()
+  const { x, y } = o, on = o.on;
+  shadow(x, y + 2, 40);
+  rr(x - 30, y - 26, 60, 26, 6); fs('#6d6780');
+  ctx.beginPath(); ctx.moveTo(x - 14, y - 26); ctx.lineTo(x - 6, y - 140); ctx.lineTo(x + 6, y - 140); ctx.lineTo(x + 14, y - 26); ctx.closePath(); fs('#8b90a8');
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x - 12 + i * 2, y - 40 - i * 25); ctx.lineTo(x + 12 - i * 2, y - 40 - i * 25); ctx.stroke(); }
+  ctx.beginPath(); ctx.ellipse(x, y - 148, 30, 12, 0, 0, Math.PI); ctx.closePath(); fs('#c7cbd6');
+  circ(x, y - 160, 9); fs(on ? (Math.sin(T * 8) > 0 ? '#ff5d5d' : '#ff9f9f') : '#555');
+  if (on) { ctx.strokeStyle = 'rgba(255,93,93,.6)'; for (let i = 0; i < 3; i++) { const k = (T * .8 + i / 3) % 1; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(x, y - 170 - k * 120, 20 + k * 60, 6 + k * 18, 0, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; ctx.strokeStyle = OL; }
+  ctx.fillStyle = '#ffd84d'; font(16); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', x, y - 12);
+} };
+SW.art.crater = { k: 0, draw() {} }; // painted by paintGround below
+
+// Blib accessories (used by look.acc)
+SW.acc.elder = {
+  back(b) { ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(30, -62); ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#a0673f'; ctx.stroke(); ctx.strokeStyle = OL; circ(30, -66, 7); fs('#7ff5ff'); ctx.fillStyle = 'rgba(127,245,255,.3)'; circ(30, -66, 13 + Math.sin(T * 3) * 2); ctx.fill(); },
+  front(b) { ctx.beginPath(); ctx.moveTo(-12, -19 - b); ctx.quadraticCurveTo(-8, 2 - b, 0, 6 - b); ctx.quadraticCurveTo(8, 2 - b, 12, -19 - b); ctx.quadraticCurveTo(0, -14 - b, -12, -19 - b); fs('#f4f5fb'); ell(-6, -42 - b, 5, 2.5); fs('#f4f5fb'); ell(6, -42 - b, 5, 2.5); fs('#f4f5fb'); },
+};
+SW.acc.trader = { noAntennae: true,
+  front(b, w) { ctx.beginPath(); ctx.moveTo(-10, -45 - b); ctx.lineTo(-8, -60 - b); ctx.lineTo(8, -60 - b); ctx.lineTo(10, -45 - b); ctx.closePath(); fs('#d64545'); ctx.beginPath(); ctx.moveTo(0, -60 - b); ctx.quadraticCurveTo(10 + w, -62 - b, 12 + w, -50 - b); ctx.stroke(); circ(12 + w, -49 - b, 3); fs('#ffd84d'); ctx.beginPath(); ctx.moveTo(-6, -11 - b); ctx.quadraticCurveTo(0, -6 - b, 6, -11 - b); ctx.strokeStyle = '#ffd84d'; ctx.stroke(); ctx.strokeStyle = OL; },
+};
+SW.acc.farmer = { front(b) { ell(0, -46 - b, 25, 6); fs('#f2d06b'); ctx.beginPath(); ctx.ellipse(0, -47 - b, 13, 10, 0, Math.PI, 0); ctx.closePath(); fs('#f2d06b'); ctx.fillStyle = '#ff6b6b'; ctx.fillRect(-12, -51 - b, 24, 4); } };
+SW.acc.goggles = { front(b) { ctx.beginPath(); ctx.moveTo(-21, -44 - b); ctx.lineTo(21, -44 - b); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3; circ(-8, -45 - b, 6); fs('#8fd8ff'); circ(8, -45 - b, 6); fs('#8fd8ff'); } };
+
+// Krax the Junk King (the rival's look)
+SW.looks.junkking = (k, x, y, sc = 1) => {
+  const t = T, mv = k.moving, sleep = k.mode === 'sleep', z = k.z || 0;
+  const b = sleep ? Math.sin(t * 1.5) * 1.5 : Math.abs(Math.sin(t * (mv ? 10 : 2))) * (mv ? 4 : 2);
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc * (k.face || 1), sc); ctx.lineWidth = 3;
+  shadow(0, 1, 26);
+  ctx.translate(0, -z - 8 - Math.sin(t * 4) * 2);
+  ctx.fillStyle = 'rgba(127,245,255,.35)'; ell(0, 4, 22, 6); ctx.fill();
+  rr(-26, -8, 52, 10, 5); fs('#8b90a8');
+  rr(-12, -26, 8, 20, 3); fs('#6f8a45'); rr(4, -26, 8, 20, 3); fs('#6f8a45');
+  ctx.beginPath(); ctx.moveTo(-14, -24 - b); ctx.bezierCurveTo(-26, -40 - b, -18, -66 - b, 0, -66 - b); ctx.bezierCurveTo(18, -66 - b, 26, -40 - b, 14, -24 - b); ctx.closePath(); fs('#8fae5b');
+  rr(-10, -46 - b, 20, 16, 4); fs('#a0673f'); ctx.fillStyle = '#ffd84d'; font(11); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', 0, -37 - b);
+  ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(14, -52 - b); ctx.lineTo(30, -40 - b); ctx.stroke(); ctx.lineWidth = 3;
+  ctx.save(); ctx.translate(33, -38 - b); ctx.rotate(sleep ? .3 : Math.sin(t * 6) * .3);
+  ctx.beginPath(); ctx.arc(0, 0, 11, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 9; ctx.stroke(); ctx.lineWidth = 5; ctx.strokeStyle = '#ff5d5d'; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(-14, -52 - b); ctx.quadraticCurveTo(-28, -40 - b, -24, -28 - b); ctx.lineWidth = 5; ctx.stroke(); ctx.lineWidth = 3;
+  ell(0, -80 - b, 19, 16); fs('#8fae5b');
+  ctx.beginPath(); ctx.moveTo(-12, -74 - b); ctx.quadraticCurveTo(0, -62 - b, 12, -74 - b); ctx.closePath(); fs('#fff');
+  ctx.beginPath(); for (let i = -8; i <= 8; i += 4) { ctx.moveTo(i, -73 - b); ctx.lineTo(i, -68 - b); } ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 3;
+  if (sleep) { ctx.beginPath(); ctx.arc(2, -84 - b, 6, .2, Math.PI - .2); ctx.stroke(); }
+  else { ell(2, -85 - b, 8, 7); fs('#ffe066'); ctx.fillStyle = OL; circ(4, -84 - b, 3); ctx.fill(); ctx.beginPath(); ctx.moveTo(-8, -95 - b); ctx.lineTo(12, -91 - b); ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 3; }
+  ctx.beginPath(); ctx.moveTo(-14, -92 - b); ctx.lineTo(-15, -106 - b); ctx.lineTo(-8, -99 - b); ctx.lineTo(-2, -110 - b); ctx.lineTo(4, -99 - b); ctx.lineTo(11, -106 - b); ctx.lineTo(13, -92 - b); ctx.closePath(); fs('#ffd84d');
+  circ(-2, -97 - b, 2.5); fs('#ff5d5d');
+  ctx.restore();
+  if (sleep && sc === 1) { ctx.globalAlpha = .5 + Math.sin(T * 2) * .4; outlined('z', x + 22, y - 110 - (T * 12 % 20), 14, '#fff', 'center'); outlined('Z', x + 34, y - 128 - (T * 12 % 20), 18, '#fff', 'center'); ctx.globalAlpha = 1; }
+};
+
+// ---------------------------------------------------------------- the planet
+{ // block scope keeps this planet's constants private
+const FUEL = 50;
+SW.planet({
+  id: 'verdalis', name: 'Verdalis', title: 'The Shipwreck of Verdalis',
+  seed: 7, size: { w: 3000, h: 2200 },
+  globe: ['#7fcf6a', '#5cbf8a', '#5cc8e8', '#e7cdf0'],
+
+  // ---- layout
+  points: {
+    crash: { x: 520, y: 1650 }, village: { x: 1550, y: 1000 }, lake: { x: 760, y: 640 }, forest: { x: 2480, y: 560 },
+    crystal: { x: 2300, y: 1620 }, nibSpot: { x: 2780, y: 330 }, grob: { x: 1050, y: 800 }, shore: { x: 1020, y: 830 },
+    camp: { x: 2620, y: 1820 },
+  },
+  base: { ground: '#9bd56b', ground2: '#a6db74', outside: '#3f8f5c', tuft: '#6fb04f', flowers: .3,
+    scatter: [['tree', .3, 28, 40], ['rock', .1, 12, 24], ['mush', .03, 16, 22]], border: 'tree' },
+  regions: [
+    { id: 'forest', at: 'forest', r: 650, ground: '#6fbf8a', edge: '#62b07f', spread: 470, blobs: 16, tuft: '#4c9c6c', flowers: .15, border: 'mush',
+      scatter: [['mush', .62, 26, 42], ['tree', .23, 28, 38], ['rock', .08, 12, 22]], colors: { tree: ['#3c9a7a', '#2f8f78'] } },
+    { id: 'crystal', at: 'crystal', r: 580, ground: '#e7cdf0', edge: '#d6b2e4', spread: 420, blobs: 16, tuft: '#c9a2d8', flowers: .15, border: 'spire',
+      scatter: [['spire', .4, 20, 34], ['rock', .22, 14, 26]] },
+  ],
+  paths: [['crash', 'village', -120], ['village', 'shore', 60], ['village', 'forest', -80], ['village', 'crystal', 90]],
+  plazas: [{ at: 'village', r: 165 }],
+  water: [{ at: 'lake', blobs: [[0, 0, 200], [170, -30, 150], [-170, 50, 140], [70, 130, 120], [-60, -130, 130], [-230, -80, 100]], pads: [[-140, -80], [120, 60], [-60, 120], [-200, 50]] }],
+  chasms: [{ id: 'gorge', at: 'camp', r: 290, floor: '#cdbb9a', entry: 'crystal' }],
+  clear: [['crash', 330], ['village', 300], ['grob', 130], ['nibSpot', 90]],
+  decor: [
+    { type: 'hut', at: 'village', ring: { r: 250, angles: [70, 108, 236, 266, 298] }, r: 55 },
+    { type: 'stall', pos: { x: 1720, y: 1030 }, r: 50 },
+    { type: 'tent', pos: { at: 'camp', dx: -30, dy: 222 }, r: 50 },
+    ...[[.6, 225], [-1.2, 230], [2.65, 225], [-.3, 230], [4.6, 225]].map(([a, r]) => ({ type: 'junk', pos: { at: 'camp', r, a }, r: [22, 30] })),
+  ],
+  ambient: [{ type: 'fireflies', at: 'forest', n: 30, spread: 500 }],
+  mapLabels: [['Crash site', { at: 'crash', dy: 90 }], ['Blib village', { at: 'village', dy: 180 }], ['Lake', 'lake'], ['Mushroom forest', 'forest'], ['Crystal fields', 'crystal'], ["Krax's camp", 'camp']],
+  paintGround(vis) { // the crash crater and the scorch trail
+    const c = at('crash'); if (!vis({ x: c.x, y: c.y, r: 500 })) return;
+    ctx.fillStyle = '#c29c68'; ell(c.x + 20, c.y + 5, 150, 60); ctx.fill();
+    ctx.fillStyle = '#a98353'; ell(c.x + 20, c.y + 5, 110, 40); ctx.fill();
+    ctx.strokeStyle = '#b98f5e'; ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(c.x - 420, c.y - 320); ctx.lineTo(c.x - 80, c.y - 40); ctx.stroke();
+    ctx.strokeStyle = OL; ctx.lineWidth = 3;
+    const k = at('camp'); ctx.fillStyle = '#bba783'; for (let i = 0; i < 9; i++) { const a = i * 2.1, r = 60 + (i * 37) % 170; ell(k.x + Math.cos(a) * r, k.y + Math.sin(a) * r, 30, 14); ctx.fill(); }
+  },
+
+  // ---- items. money: currency; part: counts for the ship; icon/col: HUD look
+  items: {
+    glims: { name: 'glims', icon: 'star', money: true },
+    crystal: { name: 'crystal', icon: 'gem', col: '#ff9ae6' },
+    berry: { name: 'glowberry', icon: 'berry', col: '#7ff5ff' },
+    scrap: { name: 'Hull plate', part: true },
+    fuel: { name: 'Fuel Cell', part: true },
+    coil: { name: 'Thruster Coil', part: true },
+    chip: { name: 'Nav Chip', part: true },
+    claw: { name: 'Magnet claw', key: true },
+  },
+  hud: ['glims', 'crystal', 'berry'],
+  pickups: [
+    { id: 'scrap', look: 'plate', item: 'scrap', n: 3, near: 'crash', rad: 300, min: 170, label: s => `Hull plate ${s.inv.scrap}/3`,
+      onPick: (s, g) => { if (s.inv.scrap === 3) g.toast('All hull plates found!'); } },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 8, near: 'forest', rad: 480, min: 60, stays: true, c: '#7ff5ff' },
+    { id: 'crystal', look: 'gem', item: 'crystal', n: 7, near: 'crystal', rad: 420, min: 40, c: '#ff7ad9' },
+    { id: 'claw', look: 'claw', item: 'claw', n: 1, near: 'crash', rad: 260, min: 150, c: '#ff5d5d', label: () => 'A magnet claw?!',
+      onPick: (s, g) => { s.f.claw = true; g.say(g.self, ["Wait. This isn't from my ship. It's a giant magnet claw, stamped with a big K.", 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); } },
+  ],
+  digs: [{ x: 1150, y: 1500 }, { x: 2050, y: 400 }, { x: 1900, y: 1300 }, { x: 400, y: 1100 }, { x: 2150, y: 900 }],
+  ship: { pos: 'crash', ang: 1.25, parts: { scrap: 3, fuel: 1, coil: 1, chip: 1 },
+    canLaunch: s => s.f.beaconOff ? null : 'If I take off now, that beacon will just yank me down again. I have to shut it off first.',
+    ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... everything is here. Time to fix this bird!' },
+
+  // ---- characters
+  npcs: [
+    { id: 'moru', name: 'Elder Moru', pos: { x: 1550, y: 960 }, look: { col: '#7fc6ff', acc: 'elder' } },
+    { id: 'zib', name: 'Zib the Trader', pos: { x: 1720, y: 1062 }, look: { col: '#ffb347', acc: 'trader' },
+      shop: { sells: { fuel: { price: FUEL } }, buys: { crystal: { price: 8 }, berry: { price: 3, keep: s => s.f.pip === 2 ? 0 : 5 } },
+        poor: "That's {price} glims, friend. You've got {have}. Crystals from the south-east fields buy glims!",
+        sold: 'One Fuel Cell! Only slightly used. By a volcano.', bought: 'Ooh, shiny! Pleasure doing business.' } },
+    { id: 'pip', name: 'Pip', pos: { x: 1400, y: 1090 }, look: { col: '#9be15d', acc: 'farmer' } },
+    { id: 'grob', name: 'Grob', pos: 'grob', look: { col: '#c39bff', acc: 'goggles' } },
+    { id: 'tika', name: 'Tika', pos: { x: 1480, y: 1150 }, look: { col: '#ff8fb1', kid: true }, wander: { at: 'village', r: 180 } },
+    { id: 'bo', name: 'Bo', pos: { x: 1640, y: 880 }, look: { col: '#ffe066', kid: true }, wander: { at: 'village', r: 180 } },
+  ],
+  companion: { id: 'nib', name: 'Nibbles', style: 'fluff', look: { col: '#ff9f43' }, pos: 'nibSpot', mode: 'lost', digs: 8,
+    onTouch(s, g, c) {
+      if (s.f.grob === 1) { g.setCompanion('follow'); g.sfx('squeak'); g.toast('Nibbles is following you!'); g.float('Squeak!', '#ffb347', c); }
+      else { g.sfx('squeak'); g.float('Squeak? (a lost fluffball...)', '#ffb347', c); }
+    } },
+  rival: { id: 'krax', name: 'Krax the Junk King', style: 'junkking', home: { at: 'camp', dx: -140, dy: 160 }, mode: 'sleep', tag: '#c6ff7a',
+    chase: { speed: 185, penalty: 5, timeout: 50, caughtText: 'Krax shook {n} glims out of you!',
+      safe: [{ at: 'village', r: 260, why: 'blibs' }, { at: 'crash', r: 200, why: 'ship', when: s => s.inv.chip > 0 }],
+      onEnd(why, s, g) {
+        s.f.chase = false;
+        g.float(why === 'blibs' ? "Bah! Too many Blibs! This isn't over, sky-rat!" : why === 'ship' ? 'Get away from that ship... hff... hff...' : 'Hff... hff... you win... this time!', '#c6ff7a', g.rival);
+        g.toast(why === 'blibs' ? 'The Blibs chased Krax away!' : 'Krax gave up the chase!'); g.sfx('quest');
+      } } },
+  patrols: [{ around: 'camp', r: 95, speed: .85, a: 0, cone: 105, spread: .42 }, { around: 'camp', r: 160, speed: -.55, a: 2.5, cone: 105, spread: .42 }],
+  patrolsOff: s => !!s.f.beaconOff,
+  patrolToss: { at: 'camp', r: 340, toward: 'crystal' },
+  spottedText: 'ZAP! A drone tossed you out of the camp!',
+  onSpotted: s => { s.f.seq_beacon = ''; },
+  props: [
+    { id: 'note', kind: 'note', name: "Krax's note", pos: { at: 'camp', r: 215, toward: 'crystal' } },
+    { id: 'beacon', kind: 'beacon', name: 'Grabber Beacon', pos: 'camp', solid: 26, reach: 75, state: (s, o) => { o.on = !s.f.beaconOff; } },
+    { id: 'sw_p', kind: 'switch', group: 'beacon', k: 'p', c: '#ff7ad9', name: 'Pink switch', pos: { at: 'camp', dx: -52, dy: 34 } },
+    { id: 'sw_b', kind: 'switch', group: 'beacon', k: 'b', c: '#5ec8ff', name: 'Blue switch', pos: { at: 'camp', dx: 0, dy: 58 } },
+    { id: 'sw_y', kind: 'switch', group: 'beacon', k: 'y', c: '#ffd84d', name: 'Yellow switch', pos: { at: 'camp', dx: 52, dy: 34 } },
+    { id: 'stash', kind: 'chest', name: "Krax's stash", pos: { at: 'camp', dx: 78, dy: -40 }, opens: s => !!s.f.beaconOff, gives: 'chip' },
+  ],
+  puzzles: {
+    beacon: { code: 'ypb', solved: s => !!s.f.beaconOff,
+      onSolve(s, g) {
+        s.f.beaconOff = true; g.sfx('boom'); g.shake(16); g.toast('The Grabber Beacon is down!'); g.rep(2, 'stopped the beacon');
+        setTimeout(() => {
+          g.setRival('awake');
+          g.say(g.rival, ['HRRK?! WHO TOUCHED MY BEACON?!', "YOU! The sky-rat from my last catch! And you're after my... MY Nav Chip!",
+            { t: 'Nobody steals from the Junk King! Come here!', f: () => { g.setRival('chase'); s.f.chase = true; g.sfx('nope'); g.toast('Krax is after you! Grab the chip and run!'); } }]);
+        }, 900);
+      } },
+  },
+
+  // ---- story
+  intro: { lines: [
+    'Ugh... my poor ship. Hull plates everywhere, the fuel cell cracked, the thruster coil fried, the nav chip toast.',
+    'And the weirdest part: every engine died at once, as if something grabbed the ship and yanked it down.'] },
+  chapters: [
+    { title: 'Crash Landing', done: s => s.inv.scrap >= 3 && s.f.claw && s.f.metMoru },
+    { title: 'Friends of Verdalis', done: s => !!s.f.boots },
+    { title: 'The Junk King', done: s => s.f.beaconOff && s.inv.chip > 0 },
+    { title: 'Escape from Verdalis', done: () => false },
+  ],
+  // The objective shown in the banner + arrow. First matching line wins.
+  goals(s, g) {
+    const npc = g.npc, inside = g.inside();
+    if (s.f.chase) return { t: 'RUN! Krax is after you. Get back to the village!', o: g.point('village') };
+    if (s.inv.scrap < 3) return { t: `Collect hull plates around the crash (${s.inv.scrap}/3)`, o: g.nearest('scrap') };
+    if (!s.f.claw) return { t: 'Something else is glinting near the crash...', o: g.nearest('claw') };
+    if (!s.f.metMoru) return { t: 'Look for locals: follow the path to the village', o: npc('moru') };
+    if (!s.f.pip) return { t: 'Ask Pip about the Thruster Coil', o: npc('pip') };
+    if (s.f.pip === 1 && s.inv.berry < 5) return { t: `Pick glowberries in the mushroom forest (${s.inv.berry}/5)`, o: g.nearest('bush') };
+    if (s.f.pip === 1) return { t: 'Bring the glowberries to Pip', o: npc('pip') };
+    if (!s.f.grob) return { t: 'Ask Grob at the lake about the Nav Chip', o: npc('grob') };
+    if (s.f.grob === 1 && g.companion.mode === 'lost') return { t: 'Find Nibbles deep in the mushroom forest', o: g.companion };
+    if (s.f.grob === 1) return { t: 'Bring Nibbles home to Grob', o: npc('grob') };
+    if (!s.inv.fuel) {
+      if (s.inv.glims >= FUEL) return { t: `Buy a Fuel Cell from Zib (${FUEL} ✦)`, o: npc('zib') };
+      if (s.inv.glims + s.inv.crystal * 8 >= FUEL) return { t: 'Sell your crystals to Zib', o: npc('zib') };
+      return { t: `Mine crystals to afford the Fuel Cell (${s.inv.glims}/${FUEL} ✦)`, o: g.nearest('crystal') };
+    }
+    if (!s.f.beaconOff) {
+      if (!inside) return { t: `Hop over the gorge into Krax's camp (${isTouch ? 'HOP button' : 'Space'})`, o: g.point({ at: 'camp', r: 335, toward: 'crystal' }) };
+      if (!s.f.read_note) return { t: "Sneak past the drones. Read Krax's note first?", o: g.prop('note') };
+      return { t: 'Shut down the beacon: press the 3 switches in the right order', o: g.prop('beacon') };
+    }
+    if (!s.inv.chip) return { t: "Grab your Nav Chip from Krax's stash!", o: g.prop('stash') };
+    return { t: 'Everything is ready: return to your ship!', o: g.ship };
+  },
+  // Extra quest-log lines: [text, done]
+  log: s => [
+    [!s.f.claw ? 'Why did my ship fall?' : !s.f.metMoru ? 'Clue: a magnet claw marked K' : !s.f.beaconOff ? "Stop Krax's Grabber Beacon" : 'Beacon shut down!', !!s.f.beaconOff],
+    s.f.pip && [s.f.pip === 2 ? "Pip's glowberries" : `Pip's glowberries ${Math.min(5, s.inv.berry)}/5`, s.f.pip === 2],
+    s.f.grob && [s.f.grob === 2 ? 'Nibbles found (now your pal!)' : 'Find Nibbles', s.f.grob === 2],
+    s.f.read_note && !s.f.beaconOff && ['Note: not blue first; pink right after yellow', false],
+  ],
+  talk: {
+    moru(s, g) {
+      if (!s.f.metMoru) return [
+        'Bzzzt! A sky-visitor! You fell out of the clouds like a burning melon.',
+        'I am Moru, elder of the Blibs. Welcome to Verdalis, Wanderer.',
+        { w: g.self, t: 'My ship is wrecked. I need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (s.f.claw ? 'And something PULLED me down. I found this magnet claw stamped with a K.' : 'And my engines died all at once, like something grabbed me.') },
+        (s.f.claw ? 'A K? ' : 'Grabbed? ') + 'Krax! The Junk King. Since he built his camp in the crystal fields, sky-boats keep falling. He strips them for scrap.',
+        'You will need friends. Zib the trader sells Fuel Cells. Pip found a humming coil. Grumpy Grob by the lake knows Krax best.',
+        { t: 'Take these 10 glims. Every hero starts poor.', f: () => { s.f.metMoru = true; g.give('glims', 10); } },
+      ];
+      if (s.f.beaconOff && !g.missing().length) return ['The beacon is silent and your sky-boat is whole! No more ships will fall on Verdalis.', 'Go, Wanderer, and become the hero the galaxy needs. The Blibs will sing about you. Badly, but loudly.'];
+      if (s.f.beaconOff) return ["The sky feels lighter already. You stopped Krax's beacon! Now finish your ship, Wanderer."];
+      const m = listify(g.missing());
+      return [pick([`Still missing ${m}? Heroes are built one bolt at a time.`, `You still need ${m}. The Blibs believe in you. Mostly.`])];
+    },
+    pip(s, g) {
+      if (!s.f.pip) return [
+        "Oh! Hello, bubble-head! I'm Pip. I grow the tastiest glowberries on Verdalis... well, I did.",
+        'Wild glowberries grow in the mushroom forest up north-east, but my legs are too short for the big mushrooms.',
+        { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
+          { t: "Deal! I'll get them.", f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
+          { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
+      if (s.f.pip === 1 && s.inv.berry < 5) return [`You have ${s.inv.berry} of 5 glowberries. The forest is north-east, past the big mushrooms!`];
+      if (s.f.pip === 1) return ['Glowberries! They smell like thunder and candy!',
+        { t: "A deal is a deal. Here's the coil. Careful, it bites.", f: () => { g.take('berry', 5); s.f.pip = 2; g.give('coil'); g.rep(1, 'helped Pip'); } }];
+      return [pick(['My berry pie will be famous across the galaxy. Tell everyone!', "The coil hasn't bitten you yet? Lucky!"])];
+    },
+    grob(s, g) {
+      if (!s.f.grob) return [
+        'Hrmph. Another sky-thing. Let me guess: Krax pulled you down too.',
+        'He stole my Nav Chip last week. Keeps it in his stash, next to that beacon of his.',
+        "I'd go get it myself, but my Nibbles ran off into the mushroom forest and I can't leave the lake. He might come back.",
+        { t: "Find Nibbles and I'll lend you my Hop-Boots. They're the only way across the gorge to Krax's camp.", o: [
+          { t: "I'll find Nibbles!", f: () => { s.f.grob = 1; g.sfx('quest'); g.toast('New quest: Find Nibbles'); return ["He's orange, fluffy, and very rude. He hides deep in the forest, north-east."]; } },
+          { t: "I'm busy.", f: () => ['Hrmph. Busy. Everyone is always busy.'] }] }];
+      if (s.f.grob === 1 && g.companion.mode === 'lost') return ['Nibbles is somewhere deep in the mushroom forest, north-east. Hurry, he gets cranky when hungry.'];
+      if (s.f.grob === 1) return ['NIBBLES! You found him!', '...He bit you? Good. That means he likes you.',
+        { t: "Here are the Hop-Boots. Press SPACE (or HOP) near the gorge and you'll bounce right over.", f: () => { s.f.grob = 2; s.f.boots = true; g.setCompanion('pal'); g.grantGadget('hopboots'); g.rep(1, 'found Nibbles'); } },
+        "Krax's drones zap anyone caught in their lights. Watch where they look and slip past behind them.",
+        "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
+        { w: g.self, t: "Nibbles joined you! He'll dig up treasure when you walk near it." }];
+      return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
+    },
+    zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful."); return g.shop(n, hi); },
+    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
+    bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!"])],
+    krax: (s, g) => g.rival.mode === 'sleep' ? [{ w: g.self, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }]
+      : [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])],
+    note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }],
+    beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.'],
+    stash: (s, g) => [s.f.beaconOff ? (s.inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.'],
+  },
+  ending: { title: "The Wanderer's journey begins!", rivalCameo: true, rivalShout: 'STOP! That ship is MINE!', rivalMiss: 'NOOOO! My best catch!',
+    lines: s => ["You shut down Krax's Grabber Beacon, fixed your ship", 'and left Verdalis as a hero of the Blibs.'] },
+});
+}
+
+// ===== src/engine/game.js =====
+// =====================================================================
+//  Game: state machine, saves, the API planets talk to, input,
+//  updates, world drawing, title and ending screens, main loop.
+//  States: title -> intro -> play -> launch -> end -> (next planet | title)
+// =====================================================================
+const G = { state: 'title', P: null };
+let T = 0, ST = 0, LT = 0, ET = 0, shake = 0, isTouch = false;
+let S = null;            // progress on the current planet (saved per planet)
+let profile = null;      // carries over between planets: gadgets, reputation, finished planets
+let moveT = null, pend = null, near = null;
+const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true, dx: 1, dy: 0, z: 0, inv: 0, hop: null };
+const cam = { x: 0, y: 0 };
+const parts = [], floats = [];
+
+// ---------------------------------------------------------------- saves
+const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
+function loadProfile() { profile = Object.assign({ gadgets: [], repBy: {}, done: {} }, store.get(PROFILE_KEY) || {}); }
+const saveProfile = () => store.set(PROFILE_KEY, profile);
+const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
+const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
+const rankName = rep => RANKS.filter(r => rep >= r[0]).pop()[1];
+
+function savePlanet() {
+  if (G.state !== 'play' || !W) return;
+  store.set(planetKey(W.P.id), { S, px: pl.x, py: pl.y,
+    items: W.items.map(i => (i.taken ? 1 : 0) + (i.n > 0 ? 0 : 2)), digs: W.digs.map(d => d.st === 1 ? 0 : d.st),
+    comp: W.companion && { mode: W.companion.mode, x: W.companion.x, y: W.companion.y },
+    rival: W.rival && (W.rival.mode === 'chase' ? 'home' : W.rival.mode) });
+}
+function loadPlanet(P) {
+  const s = store.get(planetKey(P.id)); if (!s || !s.S) return false;
+  S = s.S; pl.x = s.px; pl.y = s.py;
+  W.items.forEach((it, k) => { const v = s.items[k] || 0; it.taken = !!(v & 1); it.n = v & 2 ? 0 : 1; });
+  W.digs.forEach((d, k) => d.st = s.digs[k] || 0);
+  if (W.companion && s.comp) Object.assign(W.companion, s.comp);
+  if (W.rival && s.rival) { W.rival.mode = s.rival; if (s.rival === 'home' || s.rival === 'retreat') { W.rival.mode = 'home'; W.rival.x = W.rival.hx; W.rival.y = W.rival.hy; } }
+  return true;
+}
+setInterval(savePlanet, 3000);
+
+// ---------------------------------------------------------------- the API planet scripts use
+const game = {
+  self: SELF,
+  give(k, n = 1) {
+    S.inv[k] = (S.inv[k] || 0) + n; const it = W.P.items[k] || { name: k };
+    if (it.money) { snd('coin'); floatText(`+${n} ✦`, '#ffd84d'); }
+    else if (it.part || it.key) { snd('quest'); toast(`Got the ${it.name}!`); floatText(it.name, '#7ff5ff'); burst(pl.x, pl.y - 40, '#7ff5ff', 18); }
+    else { snd('pick'); floatText(`+${n} ${it.name}`, it.col || '#fff'); }
+  },
+  take(k, n = 1) { S.inv[k] = Math.max(0, (S.inv[k] || 0) - n); },
+  has: (k, n = 1) => (S.inv[k] || 0) >= n,
+  count: k => S.inv[k] || 0,
+  toast, say, sfx: snd,
+  float: (t, c = '#fff', o = pl) => floatText(t, c, o.x, o.y - 60),
+  burst: (o, c, n) => burst(o.x, o.y - 30, c, n),
+  shake: n => { shake = Math.max(shake, n); },
+  npc: id => W.npcs.find(n => n.id === id),
+  prop: id => W.props.find(o => o.id === id),
+  nearest(id, f = () => true) { let b = null, bd = 1e9; for (const i of W.items) if (i.id === id && !i.taken && i.n > 0 && f(i)) { const d = dist(pl.x, pl.y, i.x, i.y); if (d < bd) { bd = d; b = i; } } return b; },
+  get player() { return pl; }, get ship() { return W.ship; }, get companion() { return W.companion; }, get rival() { return W.rival; },
+  at, point: n => at(n),
+  setCompanion(mode) { W.companion.mode = mode; },
+  setRival(mode) { W.rival.mode = mode; if (mode === 'chase') { W.rival.t = 0; W.rival.stun = 0; } if (mode === 'awake' || mode === 'home') { W.rival.x = W.rival.hx; W.rival.y = W.rival.hy; } },
+  grantGadget(id) { if (!profile.gadgets.includes(id)) { profile.gadgets.push(id); saveProfile(); } toast(`New gadget: ${SW.gadgets[id].name}!`); snd('quest'); burst(pl.x, pl.y - 40, '#7ff5ff', 18); },
+  hasGadget,
+  rep(n, why) { S.rep = (S.rep || 0) + n; if (why) floatText(`${n > 0 ? '+' : ''}${n} reputation: ${why}`, '#ff9ae6', pl.x, pl.y - 110); },
+  missing() { const m = []; for (const [k, n] of Object.entries(W.P.ship.parts)) { const have = S.inv[k] || 0, it = W.P.items[k]; if (have < n) m.push(n - have > 1 ? `${n - have} ${it.name.toLowerCase()}s` : `a ${it.name}`); } return m; },
+  inside: (o = pl) => insideChasm(o.x, o.y),
+  shop,
+};
+
+// A generic shop. npc.shop = { buys: { item: { price, keep?(s) } }, sells: { item: { price } } }
+function shop(n, msg) {
+  const o = [], P = W.P, cfg = n.shop || {};
+  for (const [k, v] of Object.entries(cfg.sells || {})) {
+    if (S.inv[k] && v.once !== false) continue;
+    o.push({ t: `Buy ${P.items[k].name} (${v.price} ✦)`, f: () => {
+      if ((S.inv.glims || 0) < v.price) { snd('nope'); return shop(n, (cfg.poor || 'That costs {price} glims. You have {have}.').replace('{price}', v.price).replace('{have}', S.inv.glims || 0)); }
+      S.inv.glims -= v.price; game.give(k); return shop(n, cfg.sold || 'Pleasure doing business!'); } });
+  }
+  for (const [k, v] of Object.entries(cfg.buys || {})) {
+    const spare = Math.max(0, (S.inv[k] || 0) - (v.keep ? v.keep(S) : 0)); if (!spare) continue;
+    o.push({ t: `Sell ${spare} ${P.items[k].name}${spare > 1 ? 's' : ''} (+${spare * v.price} ✦)`, f: () => { S.inv[k] -= spare; game.give('glims', spare * v.price); return shop(n, cfg.bought || 'Ooh, nice!'); } });
+  }
+  o.push({ t: 'Bye!', f: () => null });
+  return [{ t: msg, o }];
+}
+
+// ---------------------------------------------------------------- effects
+function floatText(t, c, x = pl.x, y = pl.y - 90) { floats.push({ t, c, x, y, life: 1.6 }); }
+function burst(x, y, c, n = 12, sp = 160) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = Math.random() * sp; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: .7, max: .7, r: 3, c, type: 'spark', g: 200 }); } }
+function puff(x, y, c, n, type = 'dust', sp = 60, r = 10) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, s = Math.random() * sp; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s * .5 - 10, life: 1.2, max: 1.2, r: r * (0.6 + Math.random() * .8), c, type, g: -10 }); } }
+
+// ---------------------------------------------------------------- story helpers
+function chapterNow() { const C = W.P.chapters; for (let i = 0; i < C.length; i++) if (!C[i].done(S, game)) return i + 1; return C.length; }
+function goal() { return W.P.goals(S, game) || { t: '', o: null }; }
+
+// ---------------------------------------------------------------- flow
+function startPlanet(P, fresh) {
+  G.P = P; buildWorld(P);
+  S = { inv: {}, f: {}, ch: 0, t: 0, rep: 0 }; for (const k in P.items) S.inv[k] = 0;
+  pl.hidden = true; pl.hop = null; pl.inv = 0; dlg = null; moveT = pend = null; parts.length = floats.length = toasts.length = 0; showMap = false; logOpen = null;
+  if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast('Welcome back, Wanderer!'); cam.x = pl.x; cam.y = pl.y; return; }
+  store.del(planetKey(P.id));
+  G.state = 'intro'; ST = 0;
+  const sp = at(P.ship.pos); Object.assign(W.ship, { x: sp.x - 1100, y: sp.y - 900, ang: 2.25, landed: false });
+  cam.x = sp.x + 80; cam.y = sp.y - 80;
+}
+const planetIndex = () => SW.planets.indexOf(G.P);
+function nextPlanet() { const i = SW.planets.findIndex(p => !profile.done[p.id]); return SW.planets[i < 0 ? 0 : i]; }
+function toTitle() { G.state = 'title'; W = null; }
+function startLaunch() {
+  G.state = 'launch'; LT = 0; dlg = null; snd('quest'); store.del(planetKey(W.P.id));
+  const r = W.rival; if (r && W.P.ending.rivalCameo) Object.assign(r, { x: W.ship.x + 520, y: W.ship.y + 60, mode: 'awake', cameo: true, z: 0, face: -1, stun: 0, yell: 0 });
+}
+function finishPlanet() {
+  G.state = 'end'; ET = 0;
+  const P = W.P; profile.repBy[P.id] = Math.max(profile.repBy[P.id] || 0, S.rep || 0);
+  profile.done[P.id] = { time: Math.round(S.t), best: Math.min(S.t, (profile.done[P.id] || {}).best || 1e9) }; saveProfile();
+}
+
+// ---------------------------------------------------------------- input
+const keys = {};
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(); keys[k] = true;
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
+  if (!e.repeat) onKey(k);
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+function onKey(k) {
+  initAudio();
+  if (k === 'x') { muted = !muted; return; }
+  if (G.state === 'title') return startPlanet(nextPlanet(), k === 'n');
+  if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
+  if (dlg) {
+    const p = page();
+    if (p.o && /^[1-4]$/.test(k)) return dlgChoose(+k - 1);
+    if (p.o && (k === 'arrowup' || k === 'w')) dlg.sel = (dlg.sel + p.o.length - 1) % p.o.length;
+    if (p.o && (k === 'arrowdown' || k === 's')) dlg.sel = (dlg.sel + 1) % p.o.length;
+    if (k === 'e' || k === ' ' || k === 'enter') dlgAdvance();
+    if (k === 'escape' && !p.o) dlg = null;
+    return;
+  }
+  if (G.state !== 'play') return;
+  const gd = ownedGadgets().find(g => g.key === k);
+  if (gd && !(near && k === ' ' && dist(pl.x, pl.y, near.x, near.y) < 60)) return gd.use();
+  if ((k === 'e' || k === ' ' || k === 'enter') && near) interact(near);
+  if (k === 'm' || k === 'tab') showMap = !showMap;
+  if (k === 'q') logOpen = !logOpen;
+  if (k === 'escape') showMap = false;
+}
+cv.addEventListener('pointerdown', e => {
+  initAudio(); if (e.pointerType === 'touch') isTouch = true;
+  const sx = e.clientX, sy = e.clientY;
+  for (const r of uiRects) if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.f();
+  if (G.state === 'title') return startPlanet(nextPlanet(), false);
+  if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
+  if (dlg) return dlgAdvance();
+  if (G.state !== 'play') return;
+  if (showMap) { showMap = false; return; }
+  const wx = (sx - VW / 2) / ZOOM + cam.x, wy = (sy - VH / 2) / ZOOM + cam.y;
+  let hit = null;
+  for (const o of interactables()) if (dist(wx, wy, o.x, o.y - 30) < (o.kind === 'ship' ? 90 : 45)) hit = o;
+  if (hit) { if (near === hit) { interact(hit); return; } pend = hit; moveT = { x: hit.x, y: hit.y + 30 }; }
+  else { pend = null; moveT = { x: wx, y: wy }; }
+});
+function endContinue() { const i = planetIndex(); if (SW.planets[i + 1]) startPlanet(SW.planets[i + 1], true); else toTitle(); }
+
+// ---------------------------------------------------------------- interaction
+function interactables() { const L = [...W.npcs, ...W.props, W.ship]; if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L; }
+function interact(o) {
+  const P = W.P;
+  if (o.kind === 'ship') return say(SELF, shipTalk());
+  if (o.kind === 'switch') return pressSwitch(o);
+  if (o.kind === 'npc' && o.shop && !P.talk[o.id]) return say(o, shop(o, o.shop.hello || 'Welcome!'));
+  if (o.kind === 'note') S.f['read_' + o.id] = true;
+  const pages = P.talk[o.id] ? P.talk[o.id](S, game) : o.text;
+  say(o.kind === 'npc' || o.kind === 'rival' ? o : SELF, pages);
+}
+function shipTalk() {
+  const m = game.missing();
+  if (m.length) return [{ w: SELF, t: `Ship check: still missing ${listify(m)}.` }];
+  const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: SELF, t: block }];
+  return [{ w: SELF, t: W.P.ship.ready || 'Everything is here. Time to fix this bird!', o: [
+    { t: 'Repair and launch!', f: () => { startLaunch(); return null; } },
+    { t: 'Not yet, I want to look around.', f: () => null }] }];
+}
+// Switch puzzles: props { kind:'switch', group, k (code letter), c (color) } + P.puzzles[group] = { code, solved(s), onSolve, onWrong }
+function pressSwitch(o) {
+  const pz = W.P.puzzles[o.group], key = 'seq_' + o.group;
+  if (pz.solved(S)) return floatText('Click. Nothing.', '#fff', o.x, o.y - 50);
+  S.f[key] = (S.f[key] || '') + o.k; snd('blip'); tone(300 + S.f[key].length * 200, .15, 'triangle', .12); burst(o.x, o.y - 30, o.c, 8, 90);
+  if (!pz.code.startsWith(S.f[key])) { S.f[key] = ''; snd('zap'); shake = 10; floatText('Wrong order! ZAP!', '#ff6b6b', o.x, o.y - 60); pz.onWrong && pz.onWrong(S, game); return; }
+  floatText(o.name.split(' ')[0] + '...', o.c, o.x, o.y - 60);
+  if (S.f[key] === pz.code) pz.onSolve(S, game);
+}
+
+// ---------------------------------------------------------------- update
+function update(dt) {
+  T += dt;
+  for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; if (p.type !== 'spark') { p.vx *= .97; p.r += dt * 8; } }
+  for (let i = parts.length - 1; i >= 0; i--) if (parts[i].life <= 0) parts.splice(i, 1);
+  for (const f of floats) { f.life -= dt; f.y -= 30 * dt; } while (floats.length && floats[0].life <= 0) floats.shift();
+  for (const t of toasts) t.life -= dt; while (toasts.length && toasts[0].life <= 0) toasts.shift();
+  shake = Math.max(0, shake - dt * 30); chapT = Math.max(0, chapT - dt);
+  updateDialog(dt);
+  if (!W) { if (G.state === 'end') ET += dt; return; }
+  if (W.ship.wreck && W.ship.landed) { // smoke from the wreck
+    W.smokeT = (W.smokeT || 0) - dt;
+    if (W.smokeT < 0) { W.smokeT = .14; const a = W.ship.ang; parts.push({ x: W.ship.x - Math.sin(a) * 60 + R(-8, 8), y: W.ship.y + Math.cos(a) * 60 - 20, vx: R(-10, 10), vy: -40, life: 2, max: 2, r: 8, c: '#6d6780', type: 'smoke', g: -5 }); }
+    if (Math.random() < .03) burst(W.ship.x + R(-40, 40), W.ship.y - R(20, 50), '#ffd84d', 4, 100);
+  }
+  if (G.state === 'intro') updateIntro(dt);
+  else if (G.state === 'play') updatePlay(dt);
+  else if (G.state === 'launch') updateLaunch(dt);
+  else if (G.state === 'end') ET += dt;
+}
+function camFollow(dt, tx, ty, s = 6, clampIt = true) {
+  if (clampIt) { const hw = VW / 2 / ZOOM, hh = VH / 2 / ZOOM; tx = hw * 2 >= W.w ? W.w / 2 : clamp(tx, hw, W.w - hw); ty = hh * 2 >= W.h ? W.h / 2 : clamp(ty, hh, W.h - hh); }
+  const k = 1 - Math.exp(-s * dt); cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
+}
+function updateIntro(dt) {
+  ST += dt; const sh = W.ship, sp = at(W.P.ship.pos), sx = sp.x - 1100, sy = sp.y - 900;
+  if (ST < 1.5) {
+    const k = ST / 1.5; sh.x = sx + (sp.x - sx) * k; sh.y = sy + (sp.y - sy) * k * k; sh.ang = Math.atan2(sp.y - sy, sp.x - sx) + Math.PI / 2;
+    parts.push({ x: sh.x - 40, y: sh.y - 40, vx: R(-30, 30), vy: R(-30, 30), life: .6, max: .6, r: 14, c: Math.random() < .5 ? '#ff9f43' : '#ffd84d', type: 'fire', g: 0 });
+    parts.push({ x: sh.x - 60, y: sh.y - 60, vx: R(-20, 20), vy: R(-20, 20), life: 1.2, max: 1.2, r: 12, c: '#8a8399', type: 'smoke', g: -5 });
+  } else if (!sh.landed) {
+    Object.assign(sh, { x: sp.x, y: sp.y, ang: W.P.ship.ang ?? 1.25, landed: true }); shake = 22; snd('boom');
+    puff(sh.x, sh.y, '#e2c08d', 40, 'dust', 220, 16); burst(sh.x, sh.y - 30, '#ffb347', 30, 300);
+  }
+  if (ST > 2.8 && pl.hidden) { pl.hidden = false; pl.x = sh.x + 70; pl.y = sh.y + 70; puff(pl.x, pl.y - 20, '#ffffff', 12, 'dust', 60, 8); snd('pick'); }
+  if (!pl.hidden && ST < 3.4) pl.y = sh.y + 70 - Math.sin((ST - 2.8) / .6 * Math.PI) * 30;
+  if (ST > 3.6 && !dlg && !S.f.introDone) {
+    S.f.introDone = true;
+    const L = W.P.intro.lines.map(t => ({ t }));
+    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (or tap where to go). Press E near someone to talk. M opens the map.', f: () => { G.state = 'play'; } });
+    say(SELF, L);
+  }
+  camFollow(dt, sp.x + 60, sp.y - 60, 3);
+}
+function stepToward(o, tx, ty, sp, dt) { const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy); if (d < 4) return true; const s = Math.min(d, sp * dt); o.x += dx / d * s; o.y += dy / d * s; if (Math.abs(dx) > 2) o.face = dx > 0 ? 1 : -1; return false; }
+function updatePlay(dt) {
+  const P = W.P;
+  S.t += dt; pl.inv = Math.max(0, pl.inv - dt);
+  const c = chapterNow(); if (c !== S.ch) { S.ch = c; chapT = 3.5; snd('quest'); }
+  // ---- player movement
+  let ix = 0, iy = 0;
+  if (!dlg && !showMap && !pl.hop) {
+    ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
+    iy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
+    if (ix || iy) moveT = pend = null;
+    else if (moveT) {
+      const dx = moveT.x - pl.x, dy = moveT.y - pl.y, d = Math.hypot(dx, dy);
+      if (d < 8 || (pend && dist(pl.x, pl.y, pend.x, pend.y) < (pend.kind === 'ship' ? 130 : 70))) { moveT = null; if (pend) { interact(pend); pend = null; } }
+      else { ix = dx / d; iy = dy / d; }
+    }
+  }
+  const l = Math.hypot(ix, iy);
+  pl.moving = l > 0 && !pl.hop;
+  if (pl.hop) SW.gadgets.hopboots.update(dt);
+  else if (l) {
+    const ox = pl.x, oy = pl.y; pl.dx = ix / l; pl.dy = iy / l;
+    pl.x += pl.dx * 240 * dt; pl.y += pl.dy * 240 * dt; collide(pl, 16);
+    if (Math.abs(ix) > .2) pl.face = ix > 0 ? 1 : -1;
+    pl.walk += dt * 11;
+    if (moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) { for (const gd of ownedGadgets()) gd.onBlocked && gd.onBlocked(); moveT = null; }
+    if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: '#e9d6a6', type: 'dust', g: 0 });
+  }
+  // ---- pickups
+  for (const i of W.items) {
+    if (i.taken || i.n <= 0 || dist(pl.x, pl.y, i.x, i.y) > (i.stays ? 46 : 36)) continue;
+    if (i.stays) i.n = 0; else i.taken = true;
+    S.inv[i.item] = (S.inv[i.item] || 0) + 1; snd('pick'); burst(i.x, i.y - 14, i.c || '#fff', 12);
+    const it = P.items[i.item]; floatText(i.label ? i.label(S) : `+1 ${it.name}`, it.col || '#fff');
+    i.onPick && i.onPick(S, game, i);
+  }
+  // ---- chests that open when the story says so
+  for (const o of W.props) if (o.kind === 'chest' && o.opens(S) && !S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 50) { S.f['got_' + o.id] = true; game.give(o.gives); }
+  updateCompanion(dt); updatePatrols(dt); updateRival(dt);
+  // ---- wandering locals
+  for (const n of W.npcs) {
+    n.moving = false; if (!n.wander) continue;
+    if (dist(n.x, n.y, pl.x, pl.y) < 110 || (dlg && dlg.who === n)) continue;
+    if (n.wait > 0) { n.wait -= dt; continue; }
+    if (n.tx === undefined || dist(n.x, n.y, n.tx, n.ty) < 6) { const h = at(n.wander.at), a = Math.random() * TAU, r = Math.random() * n.wander.r; n.tx = h.x + Math.cos(a) * r; n.ty = h.y + Math.sin(a) * r; n.wait = .5 + Math.random() * 2.5; continue; }
+    stepToward(n, n.tx, n.ty, 50, dt); n.moving = true;
+  }
+  // ---- what can I interact with?
+  near = null; let bd = 1e9;
+  if (!pl.hop) for (const o of interactables()) { const d = dist(pl.x, pl.y, o.x, o.y), r = o.kind === 'ship' ? 135 : o.reach || (o.kind === 'switch' ? 42 : 72); if (d < r && d < bd) { bd = d; near = o; } }
+  camFollow(dt, pl.x, pl.y - 30);
+}
+function updateCompanion(dt) {
+  const c = W.companion; if (!c) return;
+  c.mode = c.mode || 'lost'; c.moving = false; c.squeak = (c.squeak || 0) - dt;
+  const dn = dist(pl.x, pl.y, c.x, c.y);
+  if (c.mode === 'lost' && dn < 55 && c.squeak < 0) { c.squeak = 2; W.P.companion.onTouch(S, game, c); }
+  let tx = null, ty = null, sp = 280;
+  if ((c.mode === 'follow' || c.mode === 'pal') && dn > 60) { tx = pl.x - pl.face * 40; ty = pl.y + 10; }
+  if (c.mode === 'home') { const h = at(c.home); tx = h.x; ty = h.y; }
+  if (c.mode === 'pal') {
+    if (dn > 500 || (pl.hop && insideChasm(pl.x, pl.y) !== insideChasm(c.x, c.y))) { c.x = pl.x - pl.face * 40; c.y = pl.y + 10; }
+    if (c.digs) {
+      const spot = W.digs.find(d => d.st === 0 && dist(d.x, d.y, c.x, c.y) < 200 && dist(d.x, d.y, pl.x, pl.y) < 260) || W.digs.find(d => d.st === 1);
+      if (spot) {
+        if (spot.st === 0) { spot.st = 1; spot.t = 0; snd('squeak'); floatText(c.sniff || 'Sniff sniff!', c.look.col, c.x, c.y - 45); }
+        if (dist(c.x, c.y, spot.x, spot.y) > 8) { tx = spot.x; ty = spot.y; sp = 200; }
+        else { tx = null; spot.t += dt; c.moving = true; if (Math.random() < dt * 20) puff(spot.x, spot.y, '#c29c68', 1, 'dust', 80, 5); if (spot.t > 1.2) { spot.st = 2; snd('pick'); burst(spot.x, spot.y - 10, '#ffd84d', 12); } }
+      }
+      for (const d of W.digs) if (d.st === 2 && dist(pl.x, pl.y, d.x, d.y) < 40) { d.st = 3; game.give('glims', c.digs); }
+    }
+  }
+  if (tx !== null) { const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy); if (d > 6) { const s = Math.min(d * 3, sp); c.x += dx / d * s * dt; c.y += dy / d * s * dt; c.moving = true; c.face = dx > 0 ? 1 : -1; } }
+}
+// Guards that orbit a point with a searchlight cone. Caught = tossed out (no health, no game over).
+function updatePatrols(dt) {
+  const P = W.P, off = P.patrolsOff && P.patrolsOff(S);
+  for (const d of W.patrols) {
+    if (!off) d.a += d.speed * dt * (dlg ? 0 : 1);
+    d.x = d.c.x + Math.cos(d.a) * d.r; d.y = d.c.y + Math.sin(d.a) * d.r; d.off = off;
+    if (off) { d.z = Math.max(0, d.z - dt * 60); continue; }
+    const sg = Math.sign(d.speed); d.dx = -Math.sin(d.a) * sg; d.dy = Math.cos(d.a) * sg;
+    if (!dlg && !pl.inv && !pl.hop) {
+      const px = pl.x - d.x, py = pl.y - d.y, pd = Math.hypot(px, py);
+      if (pd < d.cone && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(d.spread)) {
+        d.alarm = .6; snd('zap'); shake = 14; burst(pl.x, pl.y - 30, '#ffd84d', 24, 240);
+        const o = at(P.patrolToss); pl.x = o.x; pl.y = o.y; pl.hop = null; pl.inv = 1.5; moveT = pend = null;
+        toast(P.spottedText || 'ZAP! You got caught!'); P.onSpotted && P.onSpotted(S, game);
+      }
+    }
+    d.alarm = Math.max(0, (d.alarm || 0) - dt);
+  }
+}
+// The rival: sleeps, chases (catching you only costs a few glims), retreats home.
+function updateRival(dt) {
+  const r = W.rival; if (!r) return; const C = r.chase || {};
+  if (r.mode === 'chase' && !dlg) {
+    r.t += dt;
+    if (r.stun > 0) r.stun -= dt;
+    else if (stepToward(r, pl.x, pl.y, C.speed || 185, dt) || dist(r.x, r.y, pl.x, pl.y) < 34) {
+      if (!pl.hop && !pl.inv) {
+        const lost = Math.min(C.penalty || 5, S.inv.glims || 0); S.inv.glims -= lost; r.stun = 1.8; pl.inv = 1.8; shake = 10; snd('nope');
+        const a = Math.atan2(pl.y - r.y, pl.x - r.x); pl.x += Math.cos(a) * 70; pl.y += Math.sin(a) * 70; collide(pl, 16);
+        floatText(lost ? (C.caughtText || 'Caught! You dropped {n} glims!').replace('{n}', lost) : 'Shaken around!', '#ff6b6b');
+      }
+    }
+    let why = null;
+    for (const z of C.safe || []) { const q = at(z.at); if (dist(pl.x, pl.y, q.x, q.y) < z.r && (!z.when || z.when(S))) why = z.why; }
+    if (!why && r.t > (C.timeout || 50)) why = 'tired';
+    if (why) { r.mode = 'retreat'; C.onEnd && C.onEnd(why, S, game); }
+  } else if (r.mode === 'retreat') { if (stepToward(r, r.hx, r.hy, 150, dt)) r.mode = 'home'; }
+  r.moving = r.mode === 'chase' && r.stun <= 0 || r.mode === 'retreat';
+}
+function updateLaunch(dt) {
+  LT += dt; const sh = W.ship;
+  if (LT < 1.6) {
+    sh.ang += (0 - sh.ang) * Math.min(1, dt * 2.5);
+    if (Math.random() < dt * 25) burst(sh.x + R(-50, 50), sh.y - R(10, 90), pick(['#ffd84d', '#7ff5ff', '#ffffff']), 3, 120);
+    if (Math.random() < dt * 6) tone(1200 + Math.random() * 800, .04, 'square', .03);
+  } else if (sh.wreck) { sh.wreck = false; sh.ang = 0; snd('pick'); puff(sh.x, sh.y, '#ffffff', 20, 'dust', 120, 12); }
+  if (LT > 2.1 && !pl.hidden) { pl.hidden = true; puff(pl.x, pl.y - 20, '#ffffff', 10); snd('pick'); }
+  if (LT > 2.6 && !sh.lit) { sh.lit = true; snd('launch'); }
+  if (LT > 2.6) {
+    sh.fl = Math.min(1.3, sh.fl + dt * 1.2); shake = Math.max(shake, 4);
+    for (let i = 0; i < 3; i++) parts.push({ x: sh.x + R(-14, 14), y: sh.y - sh.alt + 80, vx: R(-60, 60), vy: R(60, 160), life: .7, max: .7, r: 12, c: pick(['#ff9f43', '#ffd84d', '#ff6b6b']), type: 'fire', g: 0 });
+    if (sh.alt < 40) puff(sh.x + R(-30, 30), sh.y + 10, '#e2c08d', 2, 'dust', 200, 14);
+  }
+  if (LT > 3.8) { sh.vy = (sh.vy || 0) + dt * 500; sh.alt += sh.vy * dt; }
+  const r = W.rival, E = W.P.ending;
+  if (r && r.cameo) { // the rival's last desperate grab
+    if (LT > 1) r.moving = !stepToward(r, sh.x + 120, sh.y + 50, 260, dt);
+    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText(E.rivalShout || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
+    r.z = LT > 3.9 && LT < 4.7 ? Math.sin((LT - 3.9) / .8 * Math.PI) * 90 : 0; if (LT > 3.9) r.face = -1;
+    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText(E.rivalMiss || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
+  }
+  camFollow(dt, sh.x, sh.y - sh.alt * .9 - 40, 5, false);
+  if (LT > 8.5) finishPlanet();
+}
+
+// ---------------------------------------------------------------- drawing the world
+function camT() { const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake; ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM, DPR * (VW / 2 - (cam.x + sx) * ZOOM), DPR * (VH / 2 - (cam.y + sy) * ZOOM)); }
+const uiT = () => ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+function tag(t, x, y, active) {
+  font(14); const w = ctx.measureText(t).width + 18 + (active ? 30 : 0);
+  ctx.lineWidth = 2.5; rr(x - w / 2, y - 13, w, 26, 13); fs(active ? '#fff7d6' : 'rgba(255,255,255,.85)');
+  ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (active) { ctx.fillText(t, x + 14, y + 1); rr(x - w / 2 + 5, y - 9, 22, 18, 6); fs('#ffd84d'); ctx.fillStyle = OL; font(12); ctx.fillText(isTouch ? '👆' : 'E', x - w / 2 + 16, y + 1); }
+  else ctx.fillText(t, x, y + 1);
+  ctx.lineWidth = 3;
+}
+function drawEntity(o) {
+  if (o === pl) { if (pl.inv > 0 && (T * 12 | 0) % 2) return; SW.looks.astro(pl, pl.x, pl.y, 1); return; }
+  switch (o.kind) {
+    case 'npc': return SW.looks[o.style || 'blib'](o, o.x, o.y, 1, { lookX: clamp((pl.x - o.x) / 120, -1, 1) });
+    case 'companion': return SW.looks[o.style || 'fluff'](o, o.x, o.y, 1);
+    case 'rival': return SW.looks[o.style](o, o.x, o.y, 1);
+    case 'patrol': return SW.looks[o.style || 'drone'](o);
+    case 'ship': return SW.looks.ship(o);
+    case 'dig': return SW.art.dig.draw(o);
+    case 'pickup': return SW.art[o.look].draw(o);
+    case 'decor': return SW.art[o.type].draw(o);
+    default: return SW.art[o.art || o.kind].draw(o); // props
+  }
+}
+function drawWorld() {
+  const P = W.P;
+  camT();
+  const hw = VW / 2 / ZOOM, hh = VH / 2 / ZOOM, x0 = cam.x - hw - 80, x1 = cam.x + hw + 80, y0 = cam.y - hh - 60, y1 = cam.y + hh + 160;
+  const inV = (x, y) => x > x0 && x < x1 && y > y0 && y < y1 + 60;
+  drawGround(x0, y0, x1, y1);
+  // props get their visual state from the story
+  for (const o of W.props) {
+    if (o.kind === 'switch') { const pz = P.puzzles[o.group]; o.lit = pz.solved(S) || (S.f['seq_' + o.group] || '').includes(o.k); }
+    if (o.kind === 'chest') { o.open = o.opens(S); o.full = !S.f['got_' + o.id]; }
+    if (o.kind === 'note') o.read = S.f['read_' + o.id];
+    if (o.state) o.state(S, o);
+  }
+  // searchlight cones lie on the ground
+  for (const d of W.patrols) if (!d.off && inV(d.x, d.y)) {
+    const a = Math.atan2(d.dy, d.dx); ctx.fillStyle = d.alarm ? 'rgba(255,90,90,.4)' : 'rgba(255,236,140,.33)';
+    ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.arc(d.x, d.y, d.cone, a - d.spread, a + d.spread); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,236,140,.8)'; ctx.lineWidth = 2; ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  }
+  const L = [];
+  for (const d of W.decor) if (inV(d.x, d.y)) L.push(d);
+  for (const i of W.items) if (!i.taken && inV(i.x, i.y)) L.push(i);
+  for (const n of W.npcs) if (inV(n.x, n.y)) L.push(n);
+  for (const o of W.props) if (inV(o.x, o.y)) L.push(o);
+  for (const d of W.patrols) if (inV(d.x, d.y)) L.push(d);
+  for (const d of W.digs) if (d.st && d.st < 3 && inV(d.x, d.y)) L.push(d);
+  if (W.companion) L.push(W.companion);
+  if (W.rival && (G.state !== 'launch' || W.rival.cameo)) L.push(W.rival);
+  if (!pl.hidden) L.push(pl);
+  L.push(W.ship);
+  L.sort((a, b) => a.y - b.y);
+  for (const o of L) { ctx.strokeStyle = OL; ctx.lineWidth = 3; drawEntity(o); }
+  // ambient: fireflies
+  for (const amb of P.ambient || []) {
+    if (amb.type !== 'fireflies') continue; const c = at(amb.at);
+    for (let i = 0; i < amb.n; i++) { const fx = c.x + Math.sin(i * 12.9) * amb.spread + Math.sin(T * .7 + i) * 30, fy = c.y + Math.cos(i * 7.3) * amb.spread * .75 + Math.cos(T * .9 + i * 2) * 20; if (!inV(fx, fy)) continue; const a = .5 + Math.sin(T * 3 + i) * .5; ctx.fillStyle = `rgba(255,250,170,${a * .35})`; circ(fx, fy, 7); ctx.fill(); ctx.fillStyle = `rgba(255,250,200,${a})`; circ(fx, fy, 2.2); ctx.fill(); }
+  }
+  for (const p of parts) {
+    const a = clamp(p.life / p.max, 0, 1);
+    if (p.type === 'spark') { ctx.fillStyle = p.c; ctx.globalAlpha = a; star(p.x, p.y, p.r + 1.5); }
+    else { ctx.globalAlpha = a * (p.type === 'smoke' ? .55 : .8); ctx.fillStyle = p.c; circ(p.x, p.y, p.r); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  if (G.state === 'play' && !dlg) {
+    for (const o of interactables()) {
+      const d = dist(pl.x, pl.y, o.x, o.y), show = o.kind === 'ship' ? d < 220 : o.kind === 'npc' || o.kind === 'rival' ? d < 160 : near === o;
+      if (!show) continue;
+      const label = o.kind === 'ship' ? (game.missing().length ? 'Your ship (check)' : 'Your ship: ready!') : o.name;
+      tag(label, o.x, o.y - (o.tagY || (o.kind === 'ship' ? 95 : o.look && o.look.kid ? 62 : o.kind === 'npc' ? 80 : o.kind === 'rival' ? 125 : 55)), near === o);
+    }
+    const g = goal();
+    if (g.o && !showMap) { // objective arrow around the player
+      const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy);
+      if (d > 150) { const a = Math.atan2(dy, dx), pr = 58 + Math.sin(T * 5) * 5; ctx.save(); ctx.translate(pl.x + Math.cos(a) * pr, pl.y - 30 + Math.sin(a) * pr); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); fs('#ffd84d'); ctx.restore(); }
+    }
+  }
+  for (const f of floats) { ctx.globalAlpha = clamp(f.life, 0, 1); outlined(f.t, f.x, f.y, 17, f.c, 'center'); }
+  ctx.globalAlpha = 1;
+  uiT();
+  if (G.state === 'launch' && LT > 4.5) { const a = clamp((LT - 4.5) / 3.5, 0, 1); ctx.fillStyle = `rgba(20,15,43,${a})`; ctx.fillRect(0, 0, VW, VH); drawStars(a); }
+  if (G.state === 'intro' && ST < .6) { ctx.fillStyle = `rgba(20,15,43,${1 - ST / .6})`; ctx.fillRect(0, 0, VW, VH); }
+}
+
 // ---------------------------------------------------------------- title & ending
 const stars = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 1.8 + .4, p: Math.random() * TAU }));
 function drawStars(a = 1) { for (const s of stars) { ctx.fillStyle = `rgba(255,255,255,${a * (.4 + .6 * Math.abs(Math.sin(T * 1.5 + s.p)))})`; circ(s.x * VW, s.y * VH, s.s); ctx.fill(); } }
-function spaceBg() {
-  uiT(); const g = ctx.createLinearGradient(0, 0, 0, VH); g.addColorStop(0, '#140f2b'); g.addColorStop(1, '#3b2a6b'); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); drawStars();
-}
-function planet(x, y, r) {
-  ctx.lineWidth = 5; circ(x, y, r); fs('#7fcf6a');
+function spaceBg() { uiT(); const g = ctx.createLinearGradient(0, 0, 0, VH); g.addColorStop(0, '#140f2b'); g.addColorStop(1, '#3b2a6b'); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); drawStars(); }
+function drawPlanetBall(P, x, y, r) {
+  const c = P.globe || ['#7fcf6a', '#5cbf8a', '#5cc8e8', '#e7cdf0'];
+  ctx.lineWidth = 5; circ(x, y, r); fs(c[0]);
   ctx.save(); circ(x, y, r); ctx.clip();
-  ctx.fillStyle = '#5cbf8a'; ell(x - r * .3, y - r * .3, r * .5, r * .25); ctx.fill(); ell(x + r * .4, y + r * .3, r * .45, r * .2); ctx.fill();
-  ctx.fillStyle = '#5cc8e8'; ell(x - r * .45, y + r * .35, r * .25, r * .14); ctx.fill();
-  ctx.fillStyle = '#e7cdf0'; ell(x + r * .35, y - r * .45, r * .25, r * .12); ctx.fill();
+  ctx.fillStyle = c[1]; ell(x - r * .3, y - r * .3, r * .5, r * .25); ctx.fill(); ell(x + r * .4, y + r * .3, r * .45, r * .2); ctx.fill();
+  ctx.fillStyle = c[2]; ell(x - r * .45, y + r * .35, r * .25, r * .14); ctx.fill();
+  ctx.fillStyle = c[3]; ell(x + r * .35, y - r * .45, r * .25, r * .12); ctx.fill();
   ctx.fillStyle = 'rgba(20,15,43,.25)'; circ(x + r * .35, y + r * .35, r); ctx.fill();
   ctx.restore(); ctx.lineWidth = 5; circ(x, y, r); ctx.stroke(); ctx.lineWidth = 3;
 }
 function drawTitle() {
-  spaceBg(); const m = Math.min(VW, VH);
-  planet(VW * .78, VH * .82, m * .38);
-  const ax = VW * .22, ay = VH * .62 + Math.sin(T) * 12;
-  ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.sin(T * .6) * .3); drawAstro(0, 40, 1, 0, false, m / 360); ctx.restore();
+  spaceBg(); const m = Math.min(VW, VH), P = nextPlanet(), n = SW.planets.indexOf(P) + 1;
+  drawPlanetBall(P, VW * .78, VH * .82, m * .38);
+  ctx.save(); ctx.translate(VW * .22, VH * .62 + Math.sin(T) * 12); ctx.rotate(Math.sin(T * .6) * .3); SW.looks.astro({ face: 1 }, 0, 40, m / 360); ctx.restore();
   const ts = Math.min(VW / 9, 86);
   ctx.save(); ctx.translate(VW / 2, VH * .27); ctx.rotate(-.04);
   font(ts); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = ts / 6; ctx.strokeStyle = OL;
   ctx.strokeText('SPACE', 0, -ts * .55); ctx.fillStyle = '#ffd84d'; ctx.fillText('SPACE', 0, -ts * .55);
   ctx.strokeText('WANDERER', 0, ts * .5); ctx.fillStyle = '#ff7ad9'; ctx.fillText('WANDERER', 0, ts * .5);
   ctx.restore();
-  outlined('Chapter 1: The Shipwreck of Verdalis', VW / 2, VH * .27 + ts * 1.35, Math.max(15, ts * .26), '#bfe3ff', 'center');
+  outlined(`Episode ${n}: ${P.title}`, VW / 2, VH * .27 + ts * 1.35, Math.max(15, ts * .26), '#bfe3ff', 'center');
+  const saved = !!store.get(planetKey(P.id));
   ctx.globalAlpha = .6 + Math.sin(T * 4) * .4;
-  outlined(hasSave() ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
+  outlined(saved ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
   ctx.globalAlpha = 1;
+  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
 }
 function drawEnd() {
-  spaceBg(); const m = Math.min(VW, VH);
-  planet(VW * .15, VH * .9, m * .3);
+  spaceBg(); const m = Math.min(VW, VH), P = W.P, E = P.ending;
+  drawPlanetBall(P, VW * .15, VH * .9, m * .3);
   const k = (ET * .08 + .35) % 1.4;
-  ctx.save(); const s = m / 900; const sx = VW * (-.1 + k * .9), sy = VH * (.75 - k * .5);
-  ctx.translate(sx, sy); ctx.scale(s, s); drawShip({ x: 0, y: 0, ang: .9, alt: 0, fl: 1, wreck: false }); ctx.restore();
-  outlined('The Wanderer\'s journey begins!', VW / 2, VH * .24, Math.min(40, VW / 16), '#ffd84d', 'center');
-  const lines = ['You shut down Krax\'s Grabber Beacon, fixed your ship', 'and left Verdalis as a hero of the Blibs.', '', `Hero rank: ★ ${digs.every(d => d.st === 3) ? 'Treasure Hunter of Verdalis' : 'Friend of the Blibs'}`, `Time on Verdalis: ${Math.floor(playTime / 60)}m ${Math.floor(playTime % 60)}s  ·  Glims left: ${inv.glims}`, '', 'Next stop: the rest of the galaxy... (to be continued)'];
-  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), i === 3 ? '#ff9ae6' : '#ffffff', 'center'));
-  if (ET > 1.5) { ctx.globalAlpha = .6 + Math.sin(T * 4) * .4; outlined('Click or press any key to play again', VW / 2, VH * .34 + 8 * 30, 16, '#bfe3ff', 'center'); ctx.globalAlpha = 1; }
+  ctx.save(); const s = m / 900; ctx.translate(VW * (-.1 + k * .9), VH * (.75 - k * .5)); ctx.scale(s, s); SW.looks.ship({ x: 0, y: 0, ang: .9, alt: 0, fl: 1, wreck: false }); ctx.restore();
+  outlined(E.title, VW / 2, VH * .24, Math.min(40, VW / 16), '#ffd84d', 'center');
+  const rep = totalRep(), next = SW.planets[planetIndex() + 1];
+  const lines = [...E.lines(S, game), '', `Hero rank: ★ ${rankName(rep)}  (reputation ${rep})`, `Time on ${P.name}: ${Math.floor(S.t / 60)}m ${Math.floor(S.t % 60)}s  ·  Glims left: ${S.inv.glims || 0}`, '', next ? `Next stop: ${next.name}!` : 'Next stop: the rest of the galaxy... (to be continued)'];
+  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), l.startsWith('Hero rank') ? '#ff9ae6' : '#ffffff', 'center'));
+  if (ET > 1.5) { ctx.globalAlpha = .6 + Math.sin(T * 4) * .4; outlined(next ? 'Click or press any key to fly on' : 'Click or press any key to return to the title', VW / 2, VH * .34 + (lines.length + 1) * 30, 16, '#bfe3ff', 'center'); ctx.globalAlpha = 1; }
 }
 
-// ---------------------------------------------------------------- loop
+// ---------------------------------------------------------------- main loop
+function draw() {
+  uiRects = []; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  if (G.state === 'title') return drawTitle();
+  if (G.state === 'end') return drawEnd();
+  drawWorld();
+  if (G.state === 'play' || (G.state === 'intro' && dlg)) drawHUD();
+  if (dlg) drawDialog();
+}
+loadProfile();
 let last = performance.now();
 function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
+
 </script>
 </body>
 </html>
