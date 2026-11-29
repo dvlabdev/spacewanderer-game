@@ -16,7 +16,7 @@ const parts = [], floats = [];
 // ---------------------------------------------------------------- saves
 const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-function loadProfile() { profile = Object.assign({ gadgets: [], repBy: {}, done: {} }, store.get(PROFILE_KEY) || {}); }
+function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = profile.name || 'You'; }
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
 const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
@@ -45,7 +45,11 @@ setInterval(savePlanet, 3000);
 
 // ---------------------------------------------------------------- the API planet scripts use
 const game = {
-  self: SELF,
+  self: SELF, ai: AI,
+  hero: () => heroName(),
+  tone: k => (profile.tone || {})[k] || 0,                 // how many kind / cheeky answers so far
+  memory(id) { if (!profile.memories.includes(id)) { profile.memories.push(id); saveProfile(); snd('quest'); toast(`${AI.name} remembered something!`); } },
+  remembers: id => profile.memories.includes(id),
   give(k, n = 1) {
     S.inv[k] = (S.inv[k] || 0) + n; const it = W.P.items[k] || { name: k };
     if (it.money) { snd('coin'); floatText(`+${n} ✦`, '#ffd84d'); }
@@ -105,7 +109,7 @@ function startPlanet(P, fresh) {
   G.P = P; buildWorld(P);
   S = { inv: {}, f: {}, ch: 0, t: 0, rep: 0 }; for (const k in P.items) S.inv[k] = 0;
   pl.hidden = true; pl.hop = null; pl.inv = 0; dlg = null; moveT = pend = null; parts.length = floats.length = toasts.length = 0; showMap = false; logOpen = null;
-  if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast('Welcome back, Wanderer!'); cam.x = pl.x; cam.y = pl.y; return; }
+  if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast(`Welcome back, ${heroName()}!`); cam.x = pl.x; cam.y = pl.y; return; }
   store.del(planetKey(P.id));
   G.state = 'intro'; ST = 0;
   const sp = at(P.ship.pos); Object.assign(W.ship, { x: sp.x - 1100, y: sp.y - 900, ang: 2.25, landed: false });
@@ -129,6 +133,7 @@ const keys = {};
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase(); keys[k] = true;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
+  if (G.state === 'name') { if (k === 'backspace' || !e.repeat) nameKey(k, e.key); return; }
   if (!e.repeat) onKey(k);
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -136,7 +141,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 function onKey(k) {
   initAudio();
   if (k === 'x') { muted = !muted; return; }
-  if (G.state === 'title') return startPlanet(nextPlanet(), k === 'n');
+  if (G.state === 'title') return beginGame(k === 'n');
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) {
     const p = page();
@@ -161,7 +166,8 @@ cv.addEventListener('pointerdown', e => {
   initAudio(); if (e.pointerType === 'touch') isTouch = true;
   const sx = e.clientX, sy = e.clientY;
   for (const r of uiRects) if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.f();
-  if (G.state === 'title') return startPlanet(nextPlanet(), false);
+  if (G.state === 'title') return beginGame(false);
+  if (G.state === 'name') { nameIn.focus(); return; }
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) return dlgAdvance();
   if (G.state !== 'play') return;
@@ -185,26 +191,26 @@ const verbOf = o => o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 
 function askHint() {
   if (hintCD > 0) { floatText(`Antenna recharging... ${Math.ceil(hintCD)}s`, '#bfe3ff'); return; }
   hintT = 7; hintCD = 20; snd('blip'); tone(880, .3, 'sine', .1, 1320);
-  const g = goal(); floatText(g.dir || 'Ping! Follow the arrow.', '#7ff5ff');
+  const g = goal(); floatText(`${AI.name}: ${g.dir || 'Ping! Follow the arrow.'}`, '#7ff5ff');
   if (W.companion && W.companion.mode === 'pal') W.companion.lead = 3;
 }
 function toggleAssist() { profile.assist = !profile.assist; saveProfile(); toast(profile.assist ? 'Assist: arrow always on' : 'Assist off: explore! (H for a hint)'); }
 function interact(o) {
   const P = W.P;
-  if (o.kind === 'ship') return say(SELF, shipTalk());
+  if (o.kind === 'ship') return say(AI, shipTalk());
   if (kindOf(o) && kindOf(o).interact) return kindOf(o).interact(o);
   if (o.kind === 'switch') return pressSwitch(o);
   if (o.kind === 'npc' && o.shop && !P.talk[o.id]) return say(o, shop(o, o.shop.hello || 'Welcome!'));
   if (o.kind === 'note') S.f['read_' + o.id] = true;
   const pages = P.talk[o.id] ? P.talk[o.id](S, game) : o.text;
-  say(o.kind === 'npc' || o.kind === 'rival' ? o : SELF, pages);
+  say(o.kind === 'npc' || o.kind === 'rival' ? o : AI, pages); // things are described by the ship AI
 }
 function shipTalk() {
   const m = game.missing();
-  if (m.length) return [{ w: SELF, t: `Ship check: still missing ${listify(m)}.` }];
-  const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: SELF, t: block }];
-  return [{ w: SELF, t: W.P.ship.ready || 'Everything is here. Time to fix this bird!', o: [
-    { t: 'Repair and launch!', f: () => { startLaunch(); return null; } },
+  if (m.length) return [{ w: AI, t: `Diagnostics: still missing ${listify(m)}. I'd fetch them myself, but... no legs.` }];
+  const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: AI, t: block }];
+  return [{ w: AI, t: W.P.ship.ready || 'Everything is here. Time to fix this bird!', o: [
+    { t: 'Repair and launch!', f: () => { const lt = W.P.ship.launchTalk; if (!lt) { startLaunch(); return null; } return [...lt(S, game), { w: AI, t: W.P.ship.launchLine || 'Engines on. Hold on to your helmet!', f: startLaunch }]; } },
     { t: 'Not yet, I want to look around.', f: () => null }] }];
 }
 // Switch puzzles: props { kind:'switch', group, k (code letter), c (color) } + P.puzzles[group] = { code, solved(s), onSolve, onWrong }
@@ -255,9 +261,9 @@ function updateIntro(dt) {
   if (!pl.hidden && ST < 3.4) pl.y = sh.y + 70 - Math.sin((ST - 2.8) / .6 * Math.PI) * 30;
   if (ST > 3.6 && !dlg && !S.f.introDone) {
     S.f.introDone = true;
-    const L = W.P.intro.lines.map(t => ({ t }));
-    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H pings a hint, M opens the map.', f: () => { G.state = 'play'; } });
-    say(SELF, L);
+    const I = W.P.intro, L = I.lines.map(t => typeof t === 'string' ? { t } : t);
+    L.push({ t: I.hint || 'Walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H and I ping you a hint. M opens the map.', f: () => { G.state = 'play'; } });
+    say(I.by === 'self' ? SELF : AI, L);
   }
   camFollow(dt, sp.x + 60, sp.y - 60, 3);
 }
@@ -401,9 +407,9 @@ function updateLaunch(dt) {
   const r = W.rival, E = W.P.ending;
   if (r && r.cameo) { // the rival's last desperate grab
     if (LT > 1) r.moving = !stepToward(r, sh.x + 120, sh.y + 50, 260, dt);
-    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText(E.rivalShout || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
+    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText((typeof E.rivalShout === 'function' ? E.rivalShout(S) : E.rivalShout) || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
     r.z = LT > 3.9 && LT < 4.7 ? Math.sin((LT - 3.9) / .8 * Math.PI) * 90 : 0; if (LT > 3.9) r.face = -1;
-    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText(E.rivalMiss || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
+    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText((typeof E.rivalMiss === 'function' ? E.rivalMiss(S) : E.rivalMiss) || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
   }
   camFollow(dt, sh.x, sh.y - sh.alt * .9 - 40, 5, false);
   if (LT > 8.5) finishPlanet();
@@ -537,7 +543,46 @@ function drawTitle() {
   ctx.globalAlpha = .6 + Math.sin(T * 4) * .4;
   outlined(saved ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
   ctx.globalAlpha = 1;
-  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+}
+// ---------------------------------------------------------------- naming the hero (once, kept in the profile)
+const NAMES = ['Nova', 'Comet', 'Juno', 'Pix', 'Rio', 'Sol', 'Kit', 'Ziggy', 'Vega', 'Moss'];
+let nameBuf = '', nameFresh = false;
+const nameIn = document.createElement('input'); // hidden: brings up the phone keyboard
+Object.assign(nameIn, { maxLength: 12, autocomplete: 'off' }); Object.assign(nameIn.style, { position: 'fixed', left: '-200px', top: '0', opacity: '0' });
+document.body.appendChild(nameIn);
+nameIn.addEventListener('input', () => { nameBuf = nameIn.value.slice(0, 12); });
+function beginGame(fresh) {
+  if (profile.name) return startPlanet(nextPlanet(), fresh);
+  G.state = 'name'; nameFresh = fresh; nameBuf = nameIn.value = '';
+}
+function nameKey(k, raw) {
+  initAudio();
+  if (k === 'enter') return confirmName();
+  if (document.activeElement === nameIn) return; // the input handles typing
+  if (k === 'backspace') nameBuf = nameBuf.slice(0, -1);
+  else if (raw.length === 1 && /[\p{L}\p{N} '-]/u.test(raw) && nameBuf.length < 12) nameBuf += nameBuf.length ? raw : raw.toUpperCase();
+  nameIn.value = nameBuf;
+}
+function confirmName() {
+  const n = nameBuf.trim() || pick(NAMES); profile.name = n[0].toUpperCase() + n.slice(1); SELF.name = profile.name; saveProfile();
+  nameIn.blur(); snd('quest'); startPlanet(nextPlanet(), nameFresh);
+}
+function drawName() {
+  spaceBg(); const m = Math.min(VW, VH);
+  ctx.save(); ctx.translate(VW / 2, VH * .3 + Math.sin(T * 2) * 6); SW.looks.astro({ face: 1 }, 0, 40, m / 420); ctx.restore();
+  outlined("What's your name, Wanderer?", VW / 2, VH * .48, Math.min(30, VW / 18), '#ffd84d', 'center');
+  const bw = Math.min(360, VW - 40), bx = VW / 2 - bw / 2, by = VH * .54;
+  panel(bx, by, bw, 54, '#fffaf0'); uiRects.push({ x: bx, y: by, w: bw, h: 54, f: () => nameIn.focus() });
+  font(26); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = nameBuf ? OL : 'rgba(43,35,64,.35)';
+  ctx.fillText((nameBuf || 'type a name') + (nameBuf && T % 1 < .5 ? '|' : ''), VW / 2, by + 29);
+  btn(VW / 2 - 110, by + 70, '🎲 Random', () => { nameBuf = nameIn.value = pick(NAMES); }, 104);
+  btn(VW / 2 + 6, by + 70, "✓ Let's go", confirmName, 104);
+  outlined(isTouch ? 'Tap the box to type' : 'Type, then press Enter', VW / 2, by + 136, 14, '#bfe3ff', 'center');
+}
+function heroStyle() {
+  const k = game.tone('kind'), c = game.tone('cheeky'); if (!k && !c) return '';
+  return `Known as: ${k > c ? 'kind-hearted' : c > k ? 'cheeky' : 'kind AND cheeky'}  (${TONES.kind.icon} ${k}  ·  ${TONES.cheeky.icon} ${c})`;
 }
 function drawEnd() {
   spaceBg(); const m = Math.min(VW, VH), P = W.P, E = P.ending;
@@ -546,8 +591,8 @@ function drawEnd() {
   ctx.save(); const s = m / 900; ctx.translate(VW * (-.1 + k * .9), VH * (.75 - k * .5)); ctx.scale(s, s); SW.looks.ship({ x: 0, y: 0, ang: .9, alt: 0, fl: 1, wreck: false }); ctx.restore();
   outlined(E.title, VW / 2, VH * .24, Math.min(40, VW / 16), '#ffd84d', 'center');
   const rep = totalRep(), next = SW.planets[planetIndex() + 1];
-  const lines = [...E.lines(S, game), '', `Hero rank: ★ ${rankName(rep)}  (reputation ${rep})`, `Time on ${P.name}: ${Math.floor(S.t / 60)}m ${Math.floor(S.t % 60)}s  ·  Glims left: ${S.inv.glims || 0}`, '', next ? `Next stop: ${next.name}!` : 'Next stop: the rest of the galaxy... (to be continued)'];
-  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), l.startsWith('Hero rank') ? '#ff9ae6' : '#ffffff', 'center'));
+  const lines = [...E.lines(S, game), '', `Hero rank: ★ ${rankName(rep)}  (reputation ${rep})`, heroStyle(), `Time on ${P.name}: ${Math.floor(S.t / 60)}m ${Math.floor(S.t % 60)}s  ·  Glims left: ${S.inv.glims || 0}`, '', next ? `Next stop: ${next.name}!` : 'Next stop: the rest of the galaxy... (to be continued)'];
+  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), l.startsWith('Hero rank') || l.startsWith('Known as') ? '#ff9ae6' : '#ffffff', 'center'));
   if (ET > 1.5) { ctx.globalAlpha = .6 + Math.sin(T * 4) * .4; outlined(next ? 'Click or press any key to fly on' : 'Click or press any key to return to the title', VW / 2, VH * .34 + (lines.length + 1) * 30, 16, '#bfe3ff', 'center'); ctx.globalAlpha = 1; }
 }
 
@@ -556,6 +601,7 @@ function draw() {
   uiRects = []; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = OL; ctx.lineWidth = 3;
   if (G.state === 'title') return drawTitle();
   if (G.state === 'end') return drawEnd();
+  if (G.state === 'name') return drawName();
   drawWorld();
   if (G.state === 'play' || (G.state === 'intro' && dlg)) drawHUD();
   if (dlg) drawDialog();

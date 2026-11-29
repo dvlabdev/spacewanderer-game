@@ -98,12 +98,13 @@ To add a kind: `SW.kinds.<name> = { verb, reach, canInteract?(o), passive?, init
 
 | Key | What it is |
 |---|---|
-| `intro.lines` | what the astronaut says after the crash |
+| `intro.lines` | what the ship AI says after the landing (pages; `intro.by: 'self'` makes the hero say it) |
 | `chapters` | `[{ title, done(s) }]`. The current chapter is the first one that isn't done |
 | `goals(s, g)` | returns `{ t: text, o: target }`, the next objective. First match wins |
 | `log(s, g)` | extra quest-log lines: `[text, done]` |
 | `talk` | `{ id: (s, g) => pages }` for NPCs, props, notes and the rival. See the pages format in `src/engine/dialog.js` |
-| `ending` | `{ title, lines(s), rivalCameo, rivalShout, rivalMiss }` |
+| `ending` | `{ title, lines(s), rivalCameo, rivalShout, rivalMiss }`. Shout and miss can be text or `s => text` |
+| `ship.launchTalk(s, g)` | pages the ship AI says while installing the parts. A good spot for `g.memory(id)` |
 
 **Art.** Planet-only art goes at the top of the planet file:
 - `SW.art.<type> = { draw(d), k, colors }` for scenery and props
@@ -111,6 +112,19 @@ To add a kind: `SW.kinds.<name> = { verb, reach, canInteract?(o), passive?, init
 - `SW.acc.<name> = { back, front, noAntennae }` for blib accessories
 
 Follow the style: a thick `OL` outline, flat fills, one highlight, a `shadow()` and a little motion.
+
+## Story and voice
+
+The series story (every planet adds a piece):
+- You crashed following the distress call of **Captain Lumen**, a legendary astronaut. Each planet's locals remember Lumen differently (a giant, a fish, someone who owes money). In the end the legend turns out to be invented, so the hero becomes the real one.
+- The ship AI, **Bix**, gets a memory back on each planet (`g.memory('<planet id>')`). The thread: Bix chose the hero, not mission control.
+- The tone is comedy with a heartfelt core. Villains can be beaten, or redeemed when it serves the story.
+
+How to write it:
+- **The hero is mostly quiet.** The player picks a name once (`{name}` in any text, or `g.hero()`). The hero speaks through short answer choices.
+- **Bix carries the comedy and the hints.** Use `{ w: g.ai, t }` in pages. Things you examine are described by Bix by default.
+- **Answers can carry a tone:** `{ t, tone: 'kind' | 'cheeky', f }`. Tones are counted in the profile (`g.tone('kind')`) and shown on the end screen. Use 2 or 3 tone choices per planet, and let neither be the "wrong" one.
+- After a question, the answer's pages play, then any pages that came after the question.
 
 ## Rules that keep the game lean
 

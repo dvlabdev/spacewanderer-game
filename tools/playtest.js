@@ -14,7 +14,10 @@ const shots = process.env.SHOTS; // folder for screenshots, optional
   const go = async (o, dy = 40) => { await ev(`(()=>{const o=${o};pl.x=o.x;pl.y=o.y+${dy};})()`); await wait(150); };
   const talk = async (o, ...choices) => { await go(o); await p.keyboard.press('e'); for (const c of choices) { for (let i = 0; i < 20 && await ev('!!(dlg && !page().o)'); i++) { await p.keyboard.press('e'); await wait(40); } await ev('dlg && (dlg.ch=999)'); await p.keyboard.press(String(c)); await wait(80); } await closeDlg(); };
   await ev("localStorage.clear(); loadProfile();");
-  await p.keyboard.press('n'); await wait(4300); await closeDlg(); await wait(300); await sh('01_start');
+  await p.keyboard.press('n'); await wait(200); await check('asks for a name', "G.state==='name'"); await sh('00_name');
+  await p.keyboard.type('ada'); await p.keyboard.press('Enter'); await wait(4300); await check('hero named', "profile.name==='Ada' && SELF.name==='Ada'");
+  await sh('01_intro'); await closeDlg(); await wait(300); await sh('01_start');
+  await check('intro choice counted a tone', "game.tone('kind') + game.tone('cheeky') === 1");
   await check('intro done, playing', "G.state==='play'");
   for (const it of await ev("W.items.filter(i=>i.id==='scrap'||i.id==='claw').map(i=>[i.x,i.y])")) { await ev(`pl.x=${it[0]};pl.y=${it[1]}`); await wait(120); }
   await closeDlg(); await check('3 plates + claw', "S.inv.scrap===3 && S.f.claw");
@@ -50,8 +53,12 @@ const shots = process.env.SHOTS; // folder for screenshots, optional
   await go("game.prop('stash')", 20); await wait(300); await check('Nav Chip from stash', "S.inv.chip===1 && chapterNow()===4");
   await ev("pl.inv=0"); await wait(1500); await sh('06_chase');
   await go("at('village')", 100); await wait(300); await check('chase ends at village', "!S.f.chase && W.rival.mode!=='chase'");
+  for (let i = 0; i < 100 && await ev("W.rival.mode==='retreat'"); i++) await wait(100); // Krax walks home first
+  await talk("W.rival", 1, 1); await check('Krax befriended', "S.f.kraxFriend");
   await ev("savePlanet()"); await check('progress saved', "!!store.get(planetKey('verdalis'))");
   await go("W.ship", 80); await p.keyboard.press('e'); await wait(1500); await ev('dlg.ch=999'); await p.keyboard.press('1');
+  for (let i = 0; i < 12 && await ev('!!dlg'); i++) { await ev('dlg.ch=999'); await p.keyboard.press('e'); await wait(80); }
+  await check('ship AI remembers', "game.remembers('verdalis') && G.state==='launch'");
   await wait(4300); await sh('07_launch'); await wait(5000); await sh('08_end');
   await check('ending reached, profile updated', "G.state==='end' && profile.done.verdalis && profile.repBy.verdalis>=4");
   console.log(errs.length ? 'ERRORS:\n' + errs.join('\n') : 'PLAYTHROUGH PASSED');

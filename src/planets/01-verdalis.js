@@ -184,12 +184,21 @@ SW.planet({
     { id: 'glim', look: 'glim', item: 'glims', n: 30, alongPaths: true, c: '#ffd84d', label: () => '+1 ✦' },
     { id: 'crystal', look: 'gem', item: 'crystal', n: 7, near: 'crystal', rad: 420, min: 40, c: '#ff7ad9' },
     { id: 'claw', look: 'claw', item: 'claw', n: 1, near: 'crash', rad: 260, min: 150, c: '#ff5d5d', label: () => 'A magnet claw?!',
-      onPick: (s, g) => { s.f.claw = true; g.say(g.self, ["Wait. This isn't from my ship. It's a giant magnet claw, stamped with a big K.", 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); } },
+      onPick: (s, g) => { s.f.claw = true; g.say(g.ai, ["Wait. That's not one of my parts. It's a giant magnet claw, stamped with a big K.", 'So we didn\'t just crash. Something PULLED us out of the sky. Who would do that?']); } },
   ],
   digs: [{ x: 1150, y: 1500 }, { x: 2050, y: 400 }, { x: 1900, y: 1300 }, { x: 400, y: 1100 }, { x: 2150, y: 900 }],
   ship: { pos: 'crash', ang: 1.25, parts: { scrap: 3, fuel: 1, coil: 1, chip: 1 },
-    canLaunch: s => s.f.beaconOff ? null : 'If I take off now, that beacon will just yank me down again. I have to shut it off first.',
-    ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... everything is here. Time to fix this bird!' },
+    canLaunch: s => s.f.beaconOff ? null : "If we take off now, that beacon will yank us right back down. Shut it off first, {name}. I believe in you. Statistically.",
+    ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... all aboard! Shall we fix me up?',
+    // what the ship AI says while installing the parts (the last chip unlocks a memory)
+    launchTalk: (s, g) => [
+      { w: g.ai, t: 'Hull: patched. Fuel: full. Coil: bitey. Nav chip: installing...' },
+      { w: g.ai, t: 'Oh. OH. A memory file just unlocked!', f: () => g.memory('verdalis') },
+      { w: g.ai, t: 'Launch day, back home. Mission control had picked a pilot for me. Very serious. Very shiny boots.' },
+      { w: g.ai, t: "I... changed the name on the form to yours, {name}. I can't remember why yet. But I'm glad I did." },
+      { w: g.ai, t: "Captain Lumen's call is still out there, past the rings. Let's go find them." },
+    ],
+    launchLine: 'Engines on! Hold on to your helmet!' },
 
   // ---- characters
   npcs: [
@@ -247,7 +256,7 @@ SW.planet({
     // Grob's old garden (optional): Nibbles sits on the plate
     { id: 'g_garden', kind: 'gate', fence: 'garden', name: "Grob's garden gate", plates: ['p_garden'], opened: "Grob's garden is open!", ex: "Grob's old garden. The gate plate is small... about Nibbles-sized." },
     { id: 'p_garden', kind: 'plate', name: 'Garden plate', pos: { x: 1175, y: 610 } },
-    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want me to have them. Probably." },
+    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want you to have them. Probably." },
     // things to rummage through
     { id: 'log1', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 1150, y: 1360 }, gives: { glims: 6 }, found: 'Six glims! Somebody hid their savings in a log.' },
     { id: 'log2', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 700, y: 1150 }, gives: { glims: 3, crystal: 1 } },
@@ -270,16 +279,23 @@ SW.planet({
         s.f.beaconOff = true; g.sfx('boom'); g.shake(16); g.toast('The Grabber Beacon is down!'); g.rep(2, 'stopped the beacon');
         setTimeout(() => {
           g.setRival('awake');
-          g.say(g.rival, ['HRRK?! WHO TOUCHED MY BEACON?!', "YOU! The sky-rat from my last catch! And you're after my... MY Nav Chip!",
+          g.say(g.rival, [{ w: g.ai, t: "{name}! The beacon was COPYING Captain Lumen's distress call to lure ships. The real call is still out there, far away!" }, 'HRRK?! WHO TOUCHED MY BEACON?!', "YOU! The sky-rat from my last catch! And you're after my... MY Nav Chip!",
             { t: 'Nobody steals from the Junk King! Come here!', f: () => { g.setRival('chase'); s.f.chase = true; g.sfx('nope'); g.toast('Krax is after you! Grab the chip and run!'); } }]);
         }, 900);
       } },
   },
 
   // ---- story
+  // spoken by the ship AI (set by: 'self' for the hero instead)
   intro: { lines: [
-    'Ugh... my poor ship. Hull plates everywhere, the fuel cell cracked, the thruster coil fried, the nav chip toast.',
-    'And the weirdest part: every engine died at once, as if something grabbed the ship and yanked it down.'] },
+    'Reboot complete! Hello, {name}. It is me, Bix, your ship. Well... most of your ship.',
+    'We were following a distress call from Captain Lumen, the greatest hero in the galaxy. Then every engine died at once.',
+    'As if something GRABBED us. Hull plates everywhere, fuel cell cracked, thruster coil fried, nav chip... missing.',
+    'Also my memory has holes in it. Big ones. Like a cheese.',
+    { t: 'So. Ready to be a hero?', o: [
+      { t: 'Born ready.', tone: 'cheeky', f: () => ["That's the spirit! Mostly spirit. A little bit of helmet."] },
+      { t: "Let's help whoever sent that call.", tone: 'kind', f: () => ["Aww. That's why I like you. I think. Memory holes, remember?"] }] },
+  ] },
   chapters: [
     { title: 'Crash Landing', done: s => s.inv.scrap >= 3 && s.f.claw && s.f.metMoru },
     { title: 'Friends of Verdalis', done: s => !!s.f.boots },
@@ -321,18 +337,23 @@ SW.planet({
     s.f.read_note && !s.f.beaconOff && ['Note: not blue first; pink right after yellow', false],
     s.f.read_g_vault && ["Optional: open Krax's vault", !!s.f.open_g_vault],
     s.f.grob === 2 && ["Optional: Grob's old garden", !!s.f.open_g_garden],
+    s.f.beaconOff && ['Optional: talk to Krax', !!s.f.kraxFriend],
   ],
   talk: {
     moru(s, g) {
       if (!s.f.metMoru) return [
         'Bzzzt! A sky-visitor! You fell out of the clouds like a burning melon.',
         'I am Moru, elder of the Blibs. Welcome to Verdalis, Wanderer.',
-        { w: g.self, t: 'My ship is wrecked. I need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (s.f.claw ? 'And something PULLED me down. I found this magnet claw stamped with a K.' : 'And my engines died all at once, like something grabbed me.') },
+        { w: g.ai, t: 'Hello! I am the helmet. Well, the ship, talking through the helmet. We need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (s.f.claw ? 'And something PULLED us down. {name} found a magnet claw stamped with a K.' : 'And something grabbed us out of the sky.') },
+        'Your helmet talks! How fancy.',
         (s.f.claw ? 'A K? ' : 'Grabbed? ') + 'Krax! The Junk King. Since he built his camp in the crystal fields, sky-boats keep falling. He strips them for scrap.',
+        { w: g.ai, t: 'One more thing: have you heard of Captain Lumen? We followed their distress call here.' },
+        'Lumen! Lumen visited when I was a sprout. Three meters tall, sang to the mushrooms, wrestled a moon. Or was it a melon...',
         'You will need friends. Zib the trader sells Fuel Cells. Pip found a humming coil. Grumpy Grob by the lake knows Krax best.',
         { t: 'Take these 10 glims. Every hero starts poor.', f: () => { s.f.metMoru = true; g.give('glims', 10); } },
       ];
       if (s.f.beaconOff && !g.missing().length) return ['The beacon is silent and your sky-boat is whole! No more ships will fall on Verdalis.', 'Go, Wanderer, and become the hero the galaxy needs. The Blibs will sing about you. Badly, but loudly.'];
+      if (s.f.kraxFriend && s.f.beaconOff) return ['Krax came by to say sorry! He brought back three spoons and a hat. Not our hat, but a nice hat.', g.missing().length ? `Now finish your sky-boat, {name}. Still missing ${listify(g.missing())}.` : 'Go, {name}. The Blibs will sing about you. Badly, but loudly.'];
       if (s.f.beaconOff) return ["The sky feels lighter already. You stopped Krax's beacon! Now finish your ship, Wanderer."];
       const m = listify(g.missing());
       return [pick([`Still missing ${m}? Heroes are built one bolt at a time.`, `You still need ${m}. The Blibs believe in you. Mostly.`])];
@@ -343,7 +364,8 @@ SW.planet({
         'Glowberries grow in the mushroom forest up north-east, and the best ones in the old Blib grove. Its gate is stuck, though.',
       'Blib gates open when something heavy sits on their stone plate. I am not heavy. I tried.',
         { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
-          { t: "Deal! I'll get them.", f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
+          { t: "Deal! I'll get them.", tone: 'kind', f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
+          { t: 'Berries for a biting coil? Bold trade.', tone: 'cheeky', f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Hee! The best trades are bold. And sticky.']; } },
           { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
       if (s.f.pip === 1 && s.inv.berry < 5) return [`You have ${s.inv.berry} of 5 glowberries. The forest is north-east, past the big mushrooms!`];
       if (s.f.pip === 1) return ['Glowberries! They smell like thunder and candy!',
@@ -364,22 +386,37 @@ SW.planet({
         "Krax's drones zap anyone caught in their lights. Watch where they look and slip past behind them.",
         "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
         "If he likes you, ask him to SIT on a stone plate. He used to open my old garden gate that way. Lost my tackle box in there.",
-        { w: g.self, t: "Nibbles joined you! He'll dig up treasure when you walk near it." }];
-      return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
+        { w: g.ai, t: "Nibbles joined us! He'll dig up treasure when you walk near it. I'll try not to be jealous." }];
+      return [pick(["Did Nibbles bite you today? Then he's happy.", "Captain Lumen? Never met 'em. Nobody has, if you ask me. Hrmph.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
     },
-    zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful."); return g.shop(n, hi); },
-    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
+    zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful. And if you see Captain Lumen, tell them they still owe me forty glims!"); return g.shop(n, hi); },
+    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', 'Captain Lumen? Lumen is a FISH. A big shiny one. Everybody knows that.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
     bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!", "Krax hides behind crates when he plays hide and seek with his drones. He always wins.", 'Launch pads hop you between places! The old Blibs built them. We forgot how. Oops.'])],
-    krax: (s, g) => g.rival.mode === 'sleep' ? [{ w: g.self, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }]
-      : [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])],
+    krax(s, g) {
+      if (g.rival.mode === 'sleep') return [{ w: g.ai, t: 'Krax is snoring on a pile of stolen ship parts. Let us NOT wake him.' }];
+      if (s.f.kraxFriend) return [pick(["Practicing my sorry. Sorry. SORRY. Sowwy. Which one sounds best?", 'The Blibs gave me a pie. A PIE. Nobody ever gave me a pie.', "Off you go, sky-friend. Find that Lumen. Tell 'em the Junk King says hi."])];
+      if (!s.f.beaconOff || s.f.kraxTalk) return [pick(['Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])];
+      return ['YOU! You switched off my beacon! Do you know how lonely... I mean, how much JUNK I lose every day?!',
+        { t: 'Hmph?', o: [
+          { t: 'Why do you grab ships, Krax?', tone: 'kind', f: () => { s.f.kraxTalk = true; return [
+            '...Because nobody visits the Junk King. A ship falls, I get company. For a minute. Then they fix it and leave.',
+            { w: g.ai, t: 'And the distress call? Captain Lumen?' },
+            "Never met any Lumen. The call just came from out past the rings. I... borrowed it. It's a good call. Very sad. Ships love it.",
+            { t: '...Do you think the Blibs would let me visit? If I gave their stuff back?', o: [
+              { t: 'Give it back and say sorry. They will.', tone: 'kind', f: () => { s.f.kraxFriend = true; g.give('glims', 10); g.rep(2, 'befriended Krax'); return ['...Fine. FINE. I will bring back the spoons.', "Here, ten glims. For the... beacon thing. Don't make it weird."]; } },
+              { t: 'Maybe start with a bath.', tone: 'cheeky', f: () => { s.f.kraxFriend = true; g.rep(1, 'befriended Krax'); return ['A BATH?! ...Hrmph. Maybe a small one.', "Fine. I'll go say sorry to the Blibs. Clean-ish."]; } }] }]; } },
+          { t: 'Your beacon was junk, Junk King.', tone: 'cheeky', f: () => { s.f.kraxTalk = true; return ['JUNK?! It was ARTISANAL junk!', 'Hmph. Come back when you want to hear about it. I might tell you. Might not.']; } }] }];
+    },
     totem: () => ['The Blib totem. Three Blibs stacked up: the forest one points north-east, the crystal one south-east, the lake one north-west.', 'Somebody has carved "KRAX GO HOME" on the back.'],
-    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as my ship. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
+    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as me. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
     bigcrystal: s => ['A giant crystal, humming softly. You can see it from half the planet.', s.f.beaconOff ? 'It hums a happy tune now that the beacon is off.' : 'Its hum wobbles in time with a red light blinking further south-east.'],
-    note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }],
-    beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.'],
+    note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: "Never blue first, and pink right after yellow. You can work that out. I'd do it myself, but: no fingers." }],
+    beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled us down! The three switches around it must shut it off.'],
     stash: (s, g) => [s.f.beaconOff ? (s.inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.'],
   },
-  ending: { title: "The Wanderer's journey begins!", rivalCameo: true, rivalShout: 'STOP! That ship is MINE!', rivalMiss: 'NOOOO! My best catch!',
-    lines: s => ["You shut down Krax's Grabber Beacon, fixed your ship", 'and left Verdalis as a hero of the Blibs.'] },
+  ending: { title: "The Wanderer's journey begins!", rivalCameo: true,
+    rivalShout: s => s.f.kraxFriend ? 'WAIT! You forgot your sock!' : 'STOP! That ship is MINE!',
+    rivalMiss: s => s.f.kraxFriend ? 'Come back soon, sky-friend!' : 'NOOOO! My best catch!',
+    lines: s => [`${heroName()} shut down Krax's Grabber Beacon, fixed the ship`, s.f.kraxFriend ? 'and even taught the Junk King to say sorry.' : 'and left Verdalis as a hero of the Blibs.', "Somewhere past the rings, Captain Lumen's call is still blinking..."] },
 });
 }

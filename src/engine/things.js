@@ -18,8 +18,8 @@ SW.kinds.crate = {
   verb: 'Push', reach: 55,
   init(o) { o.r = o.r || 22; o.hx = o.x; o.hy = o.y; o.col = { x: o.x, y: o.y, r: o.r, crate: o }; W.col.push(o.col); },
   interact(o) {
-    say(SELF, [{ t: o.ex || 'A sturdy crate. I can push it by walking into it.', o: [
-      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: SELF, t: "I'm standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
+    say(AI, [{ t: o.ex || 'A sturdy crate. You can push it by walking into it.', o: [
+      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: AI, t: "You're standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
       { t: 'Leave it', f: () => null }] }]);
   },
   draw(o) {
@@ -78,7 +78,7 @@ SW.kinds.gate = {
     if (!S.f[key] && o.plates.every(id => (W.props.find(p => p.id === id) || {}).down)) { S.f[key] = true; snd('quest'); toast(o.opened || 'The gate swings open!'); burst(o.x, o.y - 40, '#ffd84d', 20); }
     o.open = !!S.f[key]; for (const c of o.cols) c.r = o.open ? 0 : 16;
   },
-  interact(o) { S.f['read_' + o.id] = true; say(SELF, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
+  interact(o) { S.f['read_' + o.id] = true; say(AI, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
   draw(o) {
     const f = o.f, a0 = f.ga - f.gw, a1 = f.ga + f.gw, p0 = { x: f.x + Math.cos(a0) * f.r, y: f.y + Math.sin(a0) * f.r }, p1 = { x: f.x + Math.cos(a1) * f.r, y: f.y + Math.sin(a1) * f.r };
     for (const p of [p0, p1]) { shadow(p.x, p.y + 2, 14); rr(p.x - 9, p.y - 62, 18, 62, 5); fs('#a58c6a'); circ(p.x, p.y - 66, 9); fs('#ffd84d'); }
@@ -92,10 +92,10 @@ SW.kinds.search = {
   verb: 'Search', reach: 60,
   interact(o) {
     const key = 'got_' + o.id;
-    if (S.f[key]) return say(SELF, [o.empty || 'Nothing else in there.']);
+    if (S.f[key]) return say(AI, [o.empty || 'Nothing else in there.']);
     S.f[key] = true; snd('pick'); burst(o.x, o.y - 20, '#ffd84d', 12);
     for (const [k, n] of Object.entries(o.gives)) game.give(k, n);
-    if (o.found) say(SELF, [o.found]);
+    if (o.found) say(AI, [o.found]);
   },
   draw(o) { SW.art[o.art].draw({ ...o, r: o.r || 24, n: S.f['got_' + o.id] ? 0 : 1 }); if (!S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 160) sparkle(o.x + 14, o.y - (o.r || 24) * 1.6); },
 };
@@ -130,8 +130,8 @@ SW.kinds.pad = {
   update(o) { if (!S.f['pad_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 130) { S.f['pad_' + o.id] = true; snd('quest'); toast(`Launch pad found: ${o.name.replace('Launch pad: ', '')}`); } },
   interact(o) {
     const found = W.props.filter(p => p.kind === 'pad' && p !== o && S.f['pad_' + p.id]);
-    if (!found.length) return say(SELF, ['A little launch pad! If I find more of these, I can bounce between them.']);
-    say(SELF, [{ t: 'Where to?', o: [...found.map(p => ({ t: p.name.replace('Launch pad: ', ''), f: () => { travel(p); return null; } })), { t: 'Stay here', f: () => null }] }]);
+    if (!found.length) return say(AI, ['A little launch pad! Find more of these and you can bounce between them.']);
+    say(AI, [{ t: 'Where to?', o: [...found.map(p => ({ t: p.name.replace('Launch pad: ', ''), f: () => { travel(p); return null; } })), { t: 'Stay here', f: () => null }] }]);
   },
   draw(o) {
     const { x, y } = o, on = S.f['pad_' + o.id];

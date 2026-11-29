@@ -231,3 +231,13 @@ function icon(k, x, y, col) {
   else { circ(0, 0, 7); fs(col || '#c7cbd6'); }
   ctx.restore(); ctx.lineWidth = 3;
 }
+
+// The ship AI's face: a little screen with a cheerful glow. sc = scale.
+function drawAIFace(x, y, sc) {
+  const w = 70 * sc, h = 52 * sc, blink = (T % 3.7) < .12;
+  ctx.beginPath(); ctx.moveTo(x, y - h / 2 - 6 * sc); ctx.lineTo(x + 8 * sc, y - h / 2 - 20 * sc); ctx.stroke(); circ(x + 8 * sc, y - h / 2 - 22 * sc, 4 * sc); fs('#ffd84d');
+  rr(x - w / 2, y - h / 2, w, h, 12 * sc); fs('#c7cbd6'); rr(x - w / 2 + 6 * sc, y - h / 2 + 6 * sc, w - 12 * sc, h - 12 * sc, 8 * sc); fs('#1f3b4d');
+  ctx.fillStyle = '#7ff5ff';
+  for (const ex of [-13, 13]) { if (blink) ctx.fillRect(x + ex * sc - 6 * sc, y - 6 * sc, 12 * sc, 3 * sc); else { ell(x + ex * sc, y - 5 * sc, 5 * sc, 7 * sc); ctx.fill(); } }
+  ctx.strokeStyle = '#7ff5ff'; ctx.lineWidth = 3 * sc; ctx.beginPath(); ctx.arc(x, y + 4 * sc, 9 * sc, .3, Math.PI - .3); ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+}

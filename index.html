@@ -332,6 +332,16 @@ function icon(k, x, y, col) {
   ctx.restore(); ctx.lineWidth = 3;
 }
 
+// The ship AI's face: a little screen with a cheerful glow. sc = scale.
+function drawAIFace(x, y, sc) {
+  const w = 70 * sc, h = 52 * sc, blink = (T % 3.7) < .12;
+  ctx.beginPath(); ctx.moveTo(x, y - h / 2 - 6 * sc); ctx.lineTo(x + 8 * sc, y - h / 2 - 20 * sc); ctx.stroke(); circ(x + 8 * sc, y - h / 2 - 22 * sc, 4 * sc); fs('#ffd84d');
+  rr(x - w / 2, y - h / 2, w, h, 12 * sc); fs('#c7cbd6'); rr(x - w / 2 + 6 * sc, y - h / 2 + 6 * sc, w - 12 * sc, h - 12 * sc, 8 * sc); fs('#1f3b4d');
+  ctx.fillStyle = '#7ff5ff';
+  for (const ex of [-13, 13]) { if (blink) ctx.fillRect(x + ex * sc - 6 * sc, y - 6 * sc, 12 * sc, 3 * sc); else { ell(x + ex * sc, y - 5 * sc, 5 * sc, 7 * sc); ctx.fill(); } }
+  ctx.strokeStyle = '#7ff5ff'; ctx.lineWidth = 3 * sc; ctx.beginPath(); ctx.arc(x, y + 4 * sc, 9 * sc, .3, Math.PI - .3); ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+}
+
 // ===== src/engine/world.js =====
 // =====================================================================
 //  World builder: turns a planet description into a runtime world W.
@@ -535,11 +545,22 @@ function drawGround(x0, y0, x1, y1) {
 //    { t: 'text', w: SELF }                     - someone else says it (SELF = the player)
 //    { t: 'text', f: () => {...} }              - runs f when the player continues
 //    { t: 'question', o: [{ t: 'answer', f: () => nextPagesOrNull }] }
+//  An answer can carry a tone: { t, tone: 'kind' | 'cheeky' }. Tones are
+//  counted in the profile and shape how the galaxy sees the hero.
+//  {name} in any text becomes the hero's name.
 //  Keep pages short: two or three lines each, never a wall of text.
 // =====================================================================
 const SELF = { name: 'You', look: 'astro' };
+// The ship AI: the voice of the comedy and the hints. It talks through the helmet radio.
+const AI = { name: 'Bix', look: 'shipai', tag: '#7ff5ff' };
+const TONES = { kind: { icon: '♥', col: '#ff7ad9', label: 'kind' }, cheeky: { icon: '✌', col: '#ffb347', label: 'cheeky' } };
 let dlg = null;
-function say(who, pages) { if (!pages || !pages.length) return; dlg = { who, pages: pages.map(p => typeof p === 'string' ? { t: p } : p), i: 0, ch: 0, sel: 0 }; }
+const heroName = () => (typeof profile !== 'undefined' && profile && profile.name) || 'Wanderer';
+const subName = t => t.replace(/\{name\}/g, heroName());
+function say(who, pages) {
+  if (!pages || !pages.length) return;
+  dlg = { who, pages: pages.map(p => typeof p === 'string' ? { t: subName(p) } : { ...p, t: subName(p.t), o: p.o && p.o.map(o => ({ ...o, t: subName(o.t) })) }), i: 0, ch: 0, sel: 0 };
+}
 const page = () => dlg.pages[dlg.i];
 function dlgAdvance() {
   const p = page();
@@ -551,9 +572,12 @@ function dlgAdvance() {
 function dlgChoose(k) {
   const p = page(); if (!p.o || !p.o[k]) return;
   if (dlg.ch < p.t.length) { dlg.ch = p.t.length; return; }
-  const who = dlg.who, r = p.o[k].f ? p.o[k].f() : null;
+  const who = dlg.who, opt = p.o[k], rest = dlg.pages.slice(dlg.i + 1);
+  if (opt.tone) { profile.tone = profile.tone || {}; profile.tone[opt.tone] = (profile.tone[opt.tone] || 0) + 1; saveProfile(); }
+  const r = opt.f ? opt.f() : null;
   if (G.state !== 'play' && G.state !== 'intro') { dlg = null; return; }
-  if (r && r.length) say(who, r); else dlg = null;
+  const next = [...(r || []), ...rest]; // the answer's pages, then whatever came after the question
+  if (next.length) say(who, next); else dlg = null;
 }
 function updateDialog(dt) {
   if (!dlg) return;
@@ -568,8 +592,9 @@ function wrap(t, maxW) {
 function drawPortrait(who, cx, cy, size) {
   const sc = size / 96;
   ctx.save(); circ(cx, cy, size / 2);
-  ctx.fillStyle = who.look === 'astro' ? '#bfe3ff' : shade((who.look && who.look.col) || '#ffffff', .6); ctx.fill(); ctx.clip();
-  if (who.look === 'astro') SW.looks.astro({ face: 1 }, cx, cy + 88 * sc, 1.25 * sc);
+  ctx.fillStyle = who.look === 'astro' ? '#bfe3ff' : who.look === 'shipai' ? '#3d2f63' : shade((who.look && who.look.col) || '#ffffff', .6); ctx.fill(); ctx.clip();
+  if (who.look === 'shipai') drawAIFace(cx, cy + 4 * sc, sc);
+  else if (who.look === 'astro') SW.looks.astro({ face: 1 }, cx, cy + 88 * sc, 1.25 * sc);
   else if (who.kind === 'rival') SW.looks[who.style]({ ...who, z: 0, mode: 'awake', moving: false, face: 1 }, cx - 4 * sc, cy + 80 * sc, .9 * sc);
   else SW.looks[who.style || 'blib'](who, cx, cy + 46 * sc + (who.look && who.look.kid ? -6 * sc : 0), 1.35 * sc * (who.look && who.look.kid ? 1.3 : 1), {});
   ctx.restore(); ctx.lineWidth = 4; circ(cx, cy, size / 2); ctx.stroke(); ctx.lineWidth = 3;
@@ -585,7 +610,7 @@ function drawDialog() {
   panel(bx, by, bw, bh, '#fffaf0');
   drawPortrait(who, bx + 16 + por / 2, by + 16 + por / 2, por);
   font(sm ? 14 : 16); const nm = who.name, nw = ctx.measureText(nm).width + 22;
-  rr(bx + por + 30, by - 14, nw, 28, 12); fs(who.look === 'astro' ? '#ffd84d' : (who.tag || (who.look && who.look.col) || '#ffd84d'));
+  rr(bx + por + 30, by - 14, nw, 28, 12); fs(who.look === 'astro' ? '#ffd84d' : who.tag && typeof who.look === 'string' ? who.tag : (who.tag || (who.look && who.look.col) || '#ffd84d'));
   ctx.fillStyle = OL; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(nm, bx + por + 41, by + 1);
   font(fsz, 'normal'); ctx.fillStyle = OL; ctx.textBaseline = 'top';
   let used = 0; // wrap on the full text so lines don't jump while typing
@@ -595,7 +620,9 @@ function drawDialog() {
     opts.forEach((o, k) => {
       const ox = bx + por + 30, ow = bw - por - 46, oh = lh + 6;
       ctx.lineWidth = 2.5; rr(ox, oy, ow, oh, 10); fs(dlg.sel === k ? '#ffd84d' : '#f1e9ff');
-      font(fsz - 1); ctx.fillStyle = OL; ctx.textBaseline = 'middle'; ctx.fillText(`${k + 1}. ${o.t}`, ox + 12, oy + oh / 2 + 1);
+      font(fsz - 1); ctx.fillStyle = OL; ctx.textBaseline = 'middle'; const tn = o.tone && TONES[o.tone], tl = tn ? (sm ? tn.icon : tn.icon + ' ' + tn.label) : '';
+      ctx.fillText(`${k + 1}. ${o.t}`, ox + 12, oy + oh / 2 + 1, ow - 24 - (tn ? (sm ? 18 : 74) : 0));
+      if (tn) { ctx.textAlign = 'right'; ctx.fillStyle = tn.col; font(fsz - 2); ctx.fillText(tl, ox + ow - 10, oy + oh / 2 + 1); ctx.textAlign = 'left'; }
       uiRects.push({ x: ox, y: oy, w: ow, h: oh, f: () => dlgChoose(k) });
       oy += oh + 6;
     });
@@ -754,8 +781,8 @@ SW.kinds.crate = {
   verb: 'Push', reach: 55,
   init(o) { o.r = o.r || 22; o.hx = o.x; o.hy = o.y; o.col = { x: o.x, y: o.y, r: o.r, crate: o }; W.col.push(o.col); },
   interact(o) {
-    say(SELF, [{ t: o.ex || 'A sturdy crate. I can push it by walking into it.', o: [
-      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: SELF, t: "I'm standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
+    say(AI, [{ t: o.ex || 'A sturdy crate. You can push it by walking into it.', o: [
+      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: AI, t: "You're standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
       { t: 'Leave it', f: () => null }] }]);
   },
   draw(o) {
@@ -814,7 +841,7 @@ SW.kinds.gate = {
     if (!S.f[key] && o.plates.every(id => (W.props.find(p => p.id === id) || {}).down)) { S.f[key] = true; snd('quest'); toast(o.opened || 'The gate swings open!'); burst(o.x, o.y - 40, '#ffd84d', 20); }
     o.open = !!S.f[key]; for (const c of o.cols) c.r = o.open ? 0 : 16;
   },
-  interact(o) { S.f['read_' + o.id] = true; say(SELF, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
+  interact(o) { S.f['read_' + o.id] = true; say(AI, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
   draw(o) {
     const f = o.f, a0 = f.ga - f.gw, a1 = f.ga + f.gw, p0 = { x: f.x + Math.cos(a0) * f.r, y: f.y + Math.sin(a0) * f.r }, p1 = { x: f.x + Math.cos(a1) * f.r, y: f.y + Math.sin(a1) * f.r };
     for (const p of [p0, p1]) { shadow(p.x, p.y + 2, 14); rr(p.x - 9, p.y - 62, 18, 62, 5); fs('#a58c6a'); circ(p.x, p.y - 66, 9); fs('#ffd84d'); }
@@ -828,10 +855,10 @@ SW.kinds.search = {
   verb: 'Search', reach: 60,
   interact(o) {
     const key = 'got_' + o.id;
-    if (S.f[key]) return say(SELF, [o.empty || 'Nothing else in there.']);
+    if (S.f[key]) return say(AI, [o.empty || 'Nothing else in there.']);
     S.f[key] = true; snd('pick'); burst(o.x, o.y - 20, '#ffd84d', 12);
     for (const [k, n] of Object.entries(o.gives)) game.give(k, n);
-    if (o.found) say(SELF, [o.found]);
+    if (o.found) say(AI, [o.found]);
   },
   draw(o) { SW.art[o.art].draw({ ...o, r: o.r || 24, n: S.f['got_' + o.id] ? 0 : 1 }); if (!S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 160) sparkle(o.x + 14, o.y - (o.r || 24) * 1.6); },
 };
@@ -866,8 +893,8 @@ SW.kinds.pad = {
   update(o) { if (!S.f['pad_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 130) { S.f['pad_' + o.id] = true; snd('quest'); toast(`Launch pad found: ${o.name.replace('Launch pad: ', '')}`); } },
   interact(o) {
     const found = W.props.filter(p => p.kind === 'pad' && p !== o && S.f['pad_' + p.id]);
-    if (!found.length) return say(SELF, ['A little launch pad! If I find more of these, I can bounce between them.']);
-    say(SELF, [{ t: 'Where to?', o: [...found.map(p => ({ t: p.name.replace('Launch pad: ', ''), f: () => { travel(p); return null; } })), { t: 'Stay here', f: () => null }] }]);
+    if (!found.length) return say(AI, ['A little launch pad! Find more of these and you can bounce between them.']);
+    say(AI, [{ t: 'Where to?', o: [...found.map(p => ({ t: p.name.replace('Launch pad: ', ''), f: () => { travel(p); return null; } })), { t: 'Stay here', f: () => null }] }]);
   },
   draw(o) {
     const { x, y } = o, on = S.f['pad_' + o.id];
@@ -1069,12 +1096,21 @@ SW.planet({
     { id: 'glim', look: 'glim', item: 'glims', n: 30, alongPaths: true, c: '#ffd84d', label: () => '+1 ✦' },
     { id: 'crystal', look: 'gem', item: 'crystal', n: 7, near: 'crystal', rad: 420, min: 40, c: '#ff7ad9' },
     { id: 'claw', look: 'claw', item: 'claw', n: 1, near: 'crash', rad: 260, min: 150, c: '#ff5d5d', label: () => 'A magnet claw?!',
-      onPick: (s, g) => { s.f.claw = true; g.say(g.self, ["Wait. This isn't from my ship. It's a giant magnet claw, stamped with a big K.", 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); } },
+      onPick: (s, g) => { s.f.claw = true; g.say(g.ai, ["Wait. That's not one of my parts. It's a giant magnet claw, stamped with a big K.", 'So we didn\'t just crash. Something PULLED us out of the sky. Who would do that?']); } },
   ],
   digs: [{ x: 1150, y: 1500 }, { x: 2050, y: 400 }, { x: 1900, y: 1300 }, { x: 400, y: 1100 }, { x: 2150, y: 900 }],
   ship: { pos: 'crash', ang: 1.25, parts: { scrap: 3, fuel: 1, coil: 1, chip: 1 },
-    canLaunch: s => s.f.beaconOff ? null : 'If I take off now, that beacon will just yank me down again. I have to shut it off first.',
-    ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... everything is here. Time to fix this bird!' },
+    canLaunch: s => s.f.beaconOff ? null : "If we take off now, that beacon will yank us right back down. Shut it off first, {name}. I believe in you. Statistically.",
+    ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... all aboard! Shall we fix me up?',
+    // what the ship AI says while installing the parts (the last chip unlocks a memory)
+    launchTalk: (s, g) => [
+      { w: g.ai, t: 'Hull: patched. Fuel: full. Coil: bitey. Nav chip: installing...' },
+      { w: g.ai, t: 'Oh. OH. A memory file just unlocked!', f: () => g.memory('verdalis') },
+      { w: g.ai, t: 'Launch day, back home. Mission control had picked a pilot for me. Very serious. Very shiny boots.' },
+      { w: g.ai, t: "I... changed the name on the form to yours, {name}. I can't remember why yet. But I'm glad I did." },
+      { w: g.ai, t: "Captain Lumen's call is still out there, past the rings. Let's go find them." },
+    ],
+    launchLine: 'Engines on! Hold on to your helmet!' },
 
   // ---- characters
   npcs: [
@@ -1132,7 +1168,7 @@ SW.planet({
     // Grob's old garden (optional): Nibbles sits on the plate
     { id: 'g_garden', kind: 'gate', fence: 'garden', name: "Grob's garden gate", plates: ['p_garden'], opened: "Grob's garden is open!", ex: "Grob's old garden. The gate plate is small... about Nibbles-sized." },
     { id: 'p_garden', kind: 'plate', name: 'Garden plate', pos: { x: 1175, y: 610 } },
-    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want me to have them. Probably." },
+    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want you to have them. Probably." },
     // things to rummage through
     { id: 'log1', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 1150, y: 1360 }, gives: { glims: 6 }, found: 'Six glims! Somebody hid their savings in a log.' },
     { id: 'log2', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 700, y: 1150 }, gives: { glims: 3, crystal: 1 } },
@@ -1155,16 +1191,23 @@ SW.planet({
         s.f.beaconOff = true; g.sfx('boom'); g.shake(16); g.toast('The Grabber Beacon is down!'); g.rep(2, 'stopped the beacon');
         setTimeout(() => {
           g.setRival('awake');
-          g.say(g.rival, ['HRRK?! WHO TOUCHED MY BEACON?!', "YOU! The sky-rat from my last catch! And you're after my... MY Nav Chip!",
+          g.say(g.rival, [{ w: g.ai, t: "{name}! The beacon was COPYING Captain Lumen's distress call to lure ships. The real call is still out there, far away!" }, 'HRRK?! WHO TOUCHED MY BEACON?!', "YOU! The sky-rat from my last catch! And you're after my... MY Nav Chip!",
             { t: 'Nobody steals from the Junk King! Come here!', f: () => { g.setRival('chase'); s.f.chase = true; g.sfx('nope'); g.toast('Krax is after you! Grab the chip and run!'); } }]);
         }, 900);
       } },
   },
 
   // ---- story
+  // spoken by the ship AI (set by: 'self' for the hero instead)
   intro: { lines: [
-    'Ugh... my poor ship. Hull plates everywhere, the fuel cell cracked, the thruster coil fried, the nav chip toast.',
-    'And the weirdest part: every engine died at once, as if something grabbed the ship and yanked it down.'] },
+    'Reboot complete! Hello, {name}. It is me, Bix, your ship. Well... most of your ship.',
+    'We were following a distress call from Captain Lumen, the greatest hero in the galaxy. Then every engine died at once.',
+    'As if something GRABBED us. Hull plates everywhere, fuel cell cracked, thruster coil fried, nav chip... missing.',
+    'Also my memory has holes in it. Big ones. Like a cheese.',
+    { t: 'So. Ready to be a hero?', o: [
+      { t: 'Born ready.', tone: 'cheeky', f: () => ["That's the spirit! Mostly spirit. A little bit of helmet."] },
+      { t: "Let's help whoever sent that call.", tone: 'kind', f: () => ["Aww. That's why I like you. I think. Memory holes, remember?"] }] },
+  ] },
   chapters: [
     { title: 'Crash Landing', done: s => s.inv.scrap >= 3 && s.f.claw && s.f.metMoru },
     { title: 'Friends of Verdalis', done: s => !!s.f.boots },
@@ -1206,18 +1249,23 @@ SW.planet({
     s.f.read_note && !s.f.beaconOff && ['Note: not blue first; pink right after yellow', false],
     s.f.read_g_vault && ["Optional: open Krax's vault", !!s.f.open_g_vault],
     s.f.grob === 2 && ["Optional: Grob's old garden", !!s.f.open_g_garden],
+    s.f.beaconOff && ['Optional: talk to Krax', !!s.f.kraxFriend],
   ],
   talk: {
     moru(s, g) {
       if (!s.f.metMoru) return [
         'Bzzzt! A sky-visitor! You fell out of the clouds like a burning melon.',
         'I am Moru, elder of the Blibs. Welcome to Verdalis, Wanderer.',
-        { w: g.self, t: 'My ship is wrecked. I need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (s.f.claw ? 'And something PULLED me down. I found this magnet claw stamped with a K.' : 'And my engines died all at once, like something grabbed me.') },
+        { w: g.ai, t: 'Hello! I am the helmet. Well, the ship, talking through the helmet. We need a Fuel Cell, a Thruster Coil and a Nav Chip. ' + (s.f.claw ? 'And something PULLED us down. {name} found a magnet claw stamped with a K.' : 'And something grabbed us out of the sky.') },
+        'Your helmet talks! How fancy.',
         (s.f.claw ? 'A K? ' : 'Grabbed? ') + 'Krax! The Junk King. Since he built his camp in the crystal fields, sky-boats keep falling. He strips them for scrap.',
+        { w: g.ai, t: 'One more thing: have you heard of Captain Lumen? We followed their distress call here.' },
+        'Lumen! Lumen visited when I was a sprout. Three meters tall, sang to the mushrooms, wrestled a moon. Or was it a melon...',
         'You will need friends. Zib the trader sells Fuel Cells. Pip found a humming coil. Grumpy Grob by the lake knows Krax best.',
         { t: 'Take these 10 glims. Every hero starts poor.', f: () => { s.f.metMoru = true; g.give('glims', 10); } },
       ];
       if (s.f.beaconOff && !g.missing().length) return ['The beacon is silent and your sky-boat is whole! No more ships will fall on Verdalis.', 'Go, Wanderer, and become the hero the galaxy needs. The Blibs will sing about you. Badly, but loudly.'];
+      if (s.f.kraxFriend && s.f.beaconOff) return ['Krax came by to say sorry! He brought back three spoons and a hat. Not our hat, but a nice hat.', g.missing().length ? `Now finish your sky-boat, {name}. Still missing ${listify(g.missing())}.` : 'Go, {name}. The Blibs will sing about you. Badly, but loudly.'];
       if (s.f.beaconOff) return ["The sky feels lighter already. You stopped Krax's beacon! Now finish your ship, Wanderer."];
       const m = listify(g.missing());
       return [pick([`Still missing ${m}? Heroes are built one bolt at a time.`, `You still need ${m}. The Blibs believe in you. Mostly.`])];
@@ -1228,7 +1276,8 @@ SW.planet({
         'Glowberries grow in the mushroom forest up north-east, and the best ones in the old Blib grove. Its gate is stuck, though.',
       'Blib gates open when something heavy sits on their stone plate. I am not heavy. I tried.',
         { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
-          { t: "Deal! I'll get them.", f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
+          { t: "Deal! I'll get them.", tone: 'kind', f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
+          { t: 'Berries for a biting coil? Bold trade.', tone: 'cheeky', f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Hee! The best trades are bold. And sticky.']; } },
           { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
       if (s.f.pip === 1 && s.inv.berry < 5) return [`You have ${s.inv.berry} of 5 glowberries. The forest is north-east, past the big mushrooms!`];
       if (s.f.pip === 1) return ['Glowberries! They smell like thunder and candy!',
@@ -1249,23 +1298,38 @@ SW.planet({
         "Krax's drones zap anyone caught in their lights. Watch where they look and slip past behind them.",
         "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
         "If he likes you, ask him to SIT on a stone plate. He used to open my old garden gate that way. Lost my tackle box in there.",
-        { w: g.self, t: "Nibbles joined you! He'll dig up treasure when you walk near it." }];
-      return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
+        { w: g.ai, t: "Nibbles joined us! He'll dig up treasure when you walk near it. I'll try not to be jealous." }];
+      return [pick(["Did Nibbles bite you today? Then he's happy.", "Captain Lumen? Never met 'em. Nobody has, if you ask me. Hrmph.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
     },
-    zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful."); return g.shop(n, hi); },
-    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
+    zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful. And if you see Captain Lumen, tell them they still owe me forty glims!"); return g.shop(n, hi); },
+    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', 'Captain Lumen? Lumen is a FISH. A big shiny one. Everybody knows that.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
     bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!", "Krax hides behind crates when he plays hide and seek with his drones. He always wins.", 'Launch pads hop you between places! The old Blibs built them. We forgot how. Oops.'])],
-    krax: (s, g) => g.rival.mode === 'sleep' ? [{ w: g.self, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }]
-      : [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])],
+    krax(s, g) {
+      if (g.rival.mode === 'sleep') return [{ w: g.ai, t: 'Krax is snoring on a pile of stolen ship parts. Let us NOT wake him.' }];
+      if (s.f.kraxFriend) return [pick(["Practicing my sorry. Sorry. SORRY. Sowwy. Which one sounds best?", 'The Blibs gave me a pie. A PIE. Nobody ever gave me a pie.', "Off you go, sky-friend. Find that Lumen. Tell 'em the Junk King says hi."])];
+      if (!s.f.beaconOff || s.f.kraxTalk) return [pick(['Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])];
+      return ['YOU! You switched off my beacon! Do you know how lonely... I mean, how much JUNK I lose every day?!',
+        { t: 'Hmph?', o: [
+          { t: 'Why do you grab ships, Krax?', tone: 'kind', f: () => { s.f.kraxTalk = true; return [
+            '...Because nobody visits the Junk King. A ship falls, I get company. For a minute. Then they fix it and leave.',
+            { w: g.ai, t: 'And the distress call? Captain Lumen?' },
+            "Never met any Lumen. The call just came from out past the rings. I... borrowed it. It's a good call. Very sad. Ships love it.",
+            { t: '...Do you think the Blibs would let me visit? If I gave their stuff back?', o: [
+              { t: 'Give it back and say sorry. They will.', tone: 'kind', f: () => { s.f.kraxFriend = true; g.give('glims', 10); g.rep(2, 'befriended Krax'); return ['...Fine. FINE. I will bring back the spoons.', "Here, ten glims. For the... beacon thing. Don't make it weird."]; } },
+              { t: 'Maybe start with a bath.', tone: 'cheeky', f: () => { s.f.kraxFriend = true; g.rep(1, 'befriended Krax'); return ['A BATH?! ...Hrmph. Maybe a small one.', "Fine. I'll go say sorry to the Blibs. Clean-ish."]; } }] }]; } },
+          { t: 'Your beacon was junk, Junk King.', tone: 'cheeky', f: () => { s.f.kraxTalk = true; return ['JUNK?! It was ARTISANAL junk!', 'Hmph. Come back when you want to hear about it. I might tell you. Might not.']; } }] }];
+    },
     totem: () => ['The Blib totem. Three Blibs stacked up: the forest one points north-east, the crystal one south-east, the lake one north-west.', 'Somebody has carved "KRAX GO HOME" on the back.'],
-    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as my ship. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
+    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as me. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
     bigcrystal: s => ['A giant crystal, humming softly. You can see it from half the planet.', s.f.beaconOff ? 'It hums a happy tune now that the beacon is off.' : 'Its hum wobbles in time with a red light blinking further south-east.'],
-    note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }],
-    beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.'],
+    note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: "Never blue first, and pink right after yellow. You can work that out. I'd do it myself, but: no fingers." }],
+    beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled us down! The three switches around it must shut it off.'],
     stash: (s, g) => [s.f.beaconOff ? (s.inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.'],
   },
-  ending: { title: "The Wanderer's journey begins!", rivalCameo: true, rivalShout: 'STOP! That ship is MINE!', rivalMiss: 'NOOOO! My best catch!',
-    lines: s => ["You shut down Krax's Grabber Beacon, fixed your ship", 'and left Verdalis as a hero of the Blibs.'] },
+  ending: { title: "The Wanderer's journey begins!", rivalCameo: true,
+    rivalShout: s => s.f.kraxFriend ? 'WAIT! You forgot your sock!' : 'STOP! That ship is MINE!',
+    rivalMiss: s => s.f.kraxFriend ? 'Come back soon, sky-friend!' : 'NOOOO! My best catch!',
+    lines: s => [`${heroName()} shut down Krax's Grabber Beacon, fixed the ship`, s.f.kraxFriend ? 'and even taught the Junk King to say sorry.' : 'and left Verdalis as a hero of the Blibs.', "Somewhere past the rings, Captain Lumen's call is still blinking..."] },
 });
 }
 
@@ -1287,7 +1351,7 @@ const parts = [], floats = [];
 // ---------------------------------------------------------------- saves
 const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-function loadProfile() { profile = Object.assign({ gadgets: [], repBy: {}, done: {} }, store.get(PROFILE_KEY) || {}); }
+function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = profile.name || 'You'; }
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
 const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
@@ -1316,7 +1380,11 @@ setInterval(savePlanet, 3000);
 
 // ---------------------------------------------------------------- the API planet scripts use
 const game = {
-  self: SELF,
+  self: SELF, ai: AI,
+  hero: () => heroName(),
+  tone: k => (profile.tone || {})[k] || 0,                 // how many kind / cheeky answers so far
+  memory(id) { if (!profile.memories.includes(id)) { profile.memories.push(id); saveProfile(); snd('quest'); toast(`${AI.name} remembered something!`); } },
+  remembers: id => profile.memories.includes(id),
   give(k, n = 1) {
     S.inv[k] = (S.inv[k] || 0) + n; const it = W.P.items[k] || { name: k };
     if (it.money) { snd('coin'); floatText(`+${n} ✦`, '#ffd84d'); }
@@ -1376,7 +1444,7 @@ function startPlanet(P, fresh) {
   G.P = P; buildWorld(P);
   S = { inv: {}, f: {}, ch: 0, t: 0, rep: 0 }; for (const k in P.items) S.inv[k] = 0;
   pl.hidden = true; pl.hop = null; pl.inv = 0; dlg = null; moveT = pend = null; parts.length = floats.length = toasts.length = 0; showMap = false; logOpen = null;
-  if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast('Welcome back, Wanderer!'); cam.x = pl.x; cam.y = pl.y; return; }
+  if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast(`Welcome back, ${heroName()}!`); cam.x = pl.x; cam.y = pl.y; return; }
   store.del(planetKey(P.id));
   G.state = 'intro'; ST = 0;
   const sp = at(P.ship.pos); Object.assign(W.ship, { x: sp.x - 1100, y: sp.y - 900, ang: 2.25, landed: false });
@@ -1400,6 +1468,7 @@ const keys = {};
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase(); keys[k] = true;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
+  if (G.state === 'name') { if (k === 'backspace' || !e.repeat) nameKey(k, e.key); return; }
   if (!e.repeat) onKey(k);
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -1407,7 +1476,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 function onKey(k) {
   initAudio();
   if (k === 'x') { muted = !muted; return; }
-  if (G.state === 'title') return startPlanet(nextPlanet(), k === 'n');
+  if (G.state === 'title') return beginGame(k === 'n');
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) {
     const p = page();
@@ -1432,7 +1501,8 @@ cv.addEventListener('pointerdown', e => {
   initAudio(); if (e.pointerType === 'touch') isTouch = true;
   const sx = e.clientX, sy = e.clientY;
   for (const r of uiRects) if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.f();
-  if (G.state === 'title') return startPlanet(nextPlanet(), false);
+  if (G.state === 'title') return beginGame(false);
+  if (G.state === 'name') { nameIn.focus(); return; }
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) return dlgAdvance();
   if (G.state !== 'play') return;
@@ -1456,26 +1526,26 @@ const verbOf = o => o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 
 function askHint() {
   if (hintCD > 0) { floatText(`Antenna recharging... ${Math.ceil(hintCD)}s`, '#bfe3ff'); return; }
   hintT = 7; hintCD = 20; snd('blip'); tone(880, .3, 'sine', .1, 1320);
-  const g = goal(); floatText(g.dir || 'Ping! Follow the arrow.', '#7ff5ff');
+  const g = goal(); floatText(`${AI.name}: ${g.dir || 'Ping! Follow the arrow.'}`, '#7ff5ff');
   if (W.companion && W.companion.mode === 'pal') W.companion.lead = 3;
 }
 function toggleAssist() { profile.assist = !profile.assist; saveProfile(); toast(profile.assist ? 'Assist: arrow always on' : 'Assist off: explore! (H for a hint)'); }
 function interact(o) {
   const P = W.P;
-  if (o.kind === 'ship') return say(SELF, shipTalk());
+  if (o.kind === 'ship') return say(AI, shipTalk());
   if (kindOf(o) && kindOf(o).interact) return kindOf(o).interact(o);
   if (o.kind === 'switch') return pressSwitch(o);
   if (o.kind === 'npc' && o.shop && !P.talk[o.id]) return say(o, shop(o, o.shop.hello || 'Welcome!'));
   if (o.kind === 'note') S.f['read_' + o.id] = true;
   const pages = P.talk[o.id] ? P.talk[o.id](S, game) : o.text;
-  say(o.kind === 'npc' || o.kind === 'rival' ? o : SELF, pages);
+  say(o.kind === 'npc' || o.kind === 'rival' ? o : AI, pages); // things are described by the ship AI
 }
 function shipTalk() {
   const m = game.missing();
-  if (m.length) return [{ w: SELF, t: `Ship check: still missing ${listify(m)}.` }];
-  const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: SELF, t: block }];
-  return [{ w: SELF, t: W.P.ship.ready || 'Everything is here. Time to fix this bird!', o: [
-    { t: 'Repair and launch!', f: () => { startLaunch(); return null; } },
+  if (m.length) return [{ w: AI, t: `Diagnostics: still missing ${listify(m)}. I'd fetch them myself, but... no legs.` }];
+  const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: AI, t: block }];
+  return [{ w: AI, t: W.P.ship.ready || 'Everything is here. Time to fix this bird!', o: [
+    { t: 'Repair and launch!', f: () => { const lt = W.P.ship.launchTalk; if (!lt) { startLaunch(); return null; } return [...lt(S, game), { w: AI, t: W.P.ship.launchLine || 'Engines on. Hold on to your helmet!', f: startLaunch }]; } },
     { t: 'Not yet, I want to look around.', f: () => null }] }];
 }
 // Switch puzzles: props { kind:'switch', group, k (code letter), c (color) } + P.puzzles[group] = { code, solved(s), onSolve, onWrong }
@@ -1526,9 +1596,9 @@ function updateIntro(dt) {
   if (!pl.hidden && ST < 3.4) pl.y = sh.y + 70 - Math.sin((ST - 2.8) / .6 * Math.PI) * 30;
   if (ST > 3.6 && !dlg && !S.f.introDone) {
     S.f.introDone = true;
-    const L = W.P.intro.lines.map(t => ({ t }));
-    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H pings a hint, M opens the map.', f: () => { G.state = 'play'; } });
-    say(SELF, L);
+    const I = W.P.intro, L = I.lines.map(t => typeof t === 'string' ? { t } : t);
+    L.push({ t: I.hint || 'Walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H and I ping you a hint. M opens the map.', f: () => { G.state = 'play'; } });
+    say(I.by === 'self' ? SELF : AI, L);
   }
   camFollow(dt, sp.x + 60, sp.y - 60, 3);
 }
@@ -1672,9 +1742,9 @@ function updateLaunch(dt) {
   const r = W.rival, E = W.P.ending;
   if (r && r.cameo) { // the rival's last desperate grab
     if (LT > 1) r.moving = !stepToward(r, sh.x + 120, sh.y + 50, 260, dt);
-    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText(E.rivalShout || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
+    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText((typeof E.rivalShout === 'function' ? E.rivalShout(S) : E.rivalShout) || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
     r.z = LT > 3.9 && LT < 4.7 ? Math.sin((LT - 3.9) / .8 * Math.PI) * 90 : 0; if (LT > 3.9) r.face = -1;
-    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText(E.rivalMiss || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
+    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText((typeof E.rivalMiss === 'function' ? E.rivalMiss(S) : E.rivalMiss) || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
   }
   camFollow(dt, sh.x, sh.y - sh.alt * .9 - 40, 5, false);
   if (LT > 8.5) finishPlanet();
@@ -1808,7 +1878,46 @@ function drawTitle() {
   ctx.globalAlpha = .6 + Math.sin(T * 4) * .4;
   outlined(saved ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
   ctx.globalAlpha = 1;
-  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+}
+// ---------------------------------------------------------------- naming the hero (once, kept in the profile)
+const NAMES = ['Nova', 'Comet', 'Juno', 'Pix', 'Rio', 'Sol', 'Kit', 'Ziggy', 'Vega', 'Moss'];
+let nameBuf = '', nameFresh = false;
+const nameIn = document.createElement('input'); // hidden: brings up the phone keyboard
+Object.assign(nameIn, { maxLength: 12, autocomplete: 'off' }); Object.assign(nameIn.style, { position: 'fixed', left: '-200px', top: '0', opacity: '0' });
+document.body.appendChild(nameIn);
+nameIn.addEventListener('input', () => { nameBuf = nameIn.value.slice(0, 12); });
+function beginGame(fresh) {
+  if (profile.name) return startPlanet(nextPlanet(), fresh);
+  G.state = 'name'; nameFresh = fresh; nameBuf = nameIn.value = '';
+}
+function nameKey(k, raw) {
+  initAudio();
+  if (k === 'enter') return confirmName();
+  if (document.activeElement === nameIn) return; // the input handles typing
+  if (k === 'backspace') nameBuf = nameBuf.slice(0, -1);
+  else if (raw.length === 1 && /[\p{L}\p{N} '-]/u.test(raw) && nameBuf.length < 12) nameBuf += nameBuf.length ? raw : raw.toUpperCase();
+  nameIn.value = nameBuf;
+}
+function confirmName() {
+  const n = nameBuf.trim() || pick(NAMES); profile.name = n[0].toUpperCase() + n.slice(1); SELF.name = profile.name; saveProfile();
+  nameIn.blur(); snd('quest'); startPlanet(nextPlanet(), nameFresh);
+}
+function drawName() {
+  spaceBg(); const m = Math.min(VW, VH);
+  ctx.save(); ctx.translate(VW / 2, VH * .3 + Math.sin(T * 2) * 6); SW.looks.astro({ face: 1 }, 0, 40, m / 420); ctx.restore();
+  outlined("What's your name, Wanderer?", VW / 2, VH * .48, Math.min(30, VW / 18), '#ffd84d', 'center');
+  const bw = Math.min(360, VW - 40), bx = VW / 2 - bw / 2, by = VH * .54;
+  panel(bx, by, bw, 54, '#fffaf0'); uiRects.push({ x: bx, y: by, w: bw, h: 54, f: () => nameIn.focus() });
+  font(26); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = nameBuf ? OL : 'rgba(43,35,64,.35)';
+  ctx.fillText((nameBuf || 'type a name') + (nameBuf && T % 1 < .5 ? '|' : ''), VW / 2, by + 29);
+  btn(VW / 2 - 110, by + 70, '🎲 Random', () => { nameBuf = nameIn.value = pick(NAMES); }, 104);
+  btn(VW / 2 + 6, by + 70, "✓ Let's go", confirmName, 104);
+  outlined(isTouch ? 'Tap the box to type' : 'Type, then press Enter', VW / 2, by + 136, 14, '#bfe3ff', 'center');
+}
+function heroStyle() {
+  const k = game.tone('kind'), c = game.tone('cheeky'); if (!k && !c) return '';
+  return `Known as: ${k > c ? 'kind-hearted' : c > k ? 'cheeky' : 'kind AND cheeky'}  (${TONES.kind.icon} ${k}  ·  ${TONES.cheeky.icon} ${c})`;
 }
 function drawEnd() {
   spaceBg(); const m = Math.min(VW, VH), P = W.P, E = P.ending;
@@ -1817,8 +1926,8 @@ function drawEnd() {
   ctx.save(); const s = m / 900; ctx.translate(VW * (-.1 + k * .9), VH * (.75 - k * .5)); ctx.scale(s, s); SW.looks.ship({ x: 0, y: 0, ang: .9, alt: 0, fl: 1, wreck: false }); ctx.restore();
   outlined(E.title, VW / 2, VH * .24, Math.min(40, VW / 16), '#ffd84d', 'center');
   const rep = totalRep(), next = SW.planets[planetIndex() + 1];
-  const lines = [...E.lines(S, game), '', `Hero rank: ★ ${rankName(rep)}  (reputation ${rep})`, `Time on ${P.name}: ${Math.floor(S.t / 60)}m ${Math.floor(S.t % 60)}s  ·  Glims left: ${S.inv.glims || 0}`, '', next ? `Next stop: ${next.name}!` : 'Next stop: the rest of the galaxy... (to be continued)'];
-  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), l.startsWith('Hero rank') ? '#ff9ae6' : '#ffffff', 'center'));
+  const lines = [...E.lines(S, game), '', `Hero rank: ★ ${rankName(rep)}  (reputation ${rep})`, heroStyle(), `Time on ${P.name}: ${Math.floor(S.t / 60)}m ${Math.floor(S.t % 60)}s  ·  Glims left: ${S.inv.glims || 0}`, '', next ? `Next stop: ${next.name}!` : 'Next stop: the rest of the galaxy... (to be continued)'];
+  lines.forEach((l, i) => outlined(l, VW / 2, VH * .34 + i * 30, Math.min(19, VW / 30), l.startsWith('Hero rank') || l.startsWith('Known as') ? '#ff9ae6' : '#ffffff', 'center'));
   if (ET > 1.5) { ctx.globalAlpha = .6 + Math.sin(T * 4) * .4; outlined(next ? 'Click or press any key to fly on' : 'Click or press any key to return to the title', VW / 2, VH * .34 + (lines.length + 1) * 30, 16, '#bfe3ff', 'center'); ctx.globalAlpha = 1; }
 }
 
@@ -1827,6 +1936,7 @@ function draw() {
   uiRects = []; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = OL; ctx.lineWidth = 3;
   if (G.state === 'title') return drawTitle();
   if (G.state === 'end') return drawEnd();
+  if (G.state === 'name') return drawName();
   drawWorld();
   if (G.state === 'play' || (G.state === 'intro' && dlg)) drawHUD();
   if (dlg) drawDialog();
