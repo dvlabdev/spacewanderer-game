@@ -139,6 +139,7 @@ function freeSpot(c, rad, minD = 0) {
 }
 function collide(o, r) {
   for (let it = 0; it < 2; it++) for (const c of W.col) {
+    if (c.r <= 0) continue; // open gates set their colliders to 0
     const dx = o.x - c.x, dy = o.y - c.y; if (Math.abs(dx) > c.r + r || Math.abs(dy) > c.r + r) continue;
     const d = Math.hypot(dx, dy) || 1, m = c.r + r; if (d < m) { o.x = c.x + dx / d * m; o.y = c.y + dy / d * m; }
   }

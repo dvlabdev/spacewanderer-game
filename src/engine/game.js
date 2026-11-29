@@ -16,7 +16,7 @@ const parts = [], floats = [];
 // ---------------------------------------------------------------- saves
 const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = profile.name || 'You'; }
+function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = (ASK_NAME && profile.name) || 'You'; }
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
 const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
@@ -543,7 +543,7 @@ function drawTitle() {
   ctx.globalAlpha = .6 + Math.sin(T * 4) * .4;
   outlined(saved ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
   ctx.globalAlpha = 1;
-  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${ASK_NAME && profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
 }
 // ---------------------------------------------------------------- naming the hero (once, kept in the profile)
 const NAMES = ['Nova', 'Comet', 'Juno', 'Pix', 'Rio', 'Sol', 'Kit', 'Ziggy', 'Vega', 'Moss'];
@@ -553,7 +553,7 @@ Object.assign(nameIn, { maxLength: 12, autocomplete: 'off' }); Object.assign(nam
 document.body.appendChild(nameIn);
 nameIn.addEventListener('input', () => { nameBuf = nameIn.value.slice(0, 12); });
 function beginGame(fresh) {
-  if (profile.name) return startPlanet(nextPlanet(), fresh);
+  if (profile.name || !ASK_NAME) return startPlanet(nextPlanet(), fresh);
   G.state = 'name'; nameFresh = fresh; nameBuf = nameIn.value = '';
 }
 function nameKey(k, raw) {

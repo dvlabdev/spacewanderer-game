@@ -14,8 +14,9 @@ const shots = process.env.SHOTS; // folder for screenshots, optional
   const go = async (o, dy = 40) => { await ev(`(()=>{const o=${o};pl.x=o.x;pl.y=o.y+${dy};})()`); await wait(150); };
   const talk = async (o, ...choices) => { await go(o); await p.keyboard.press('e'); for (const c of choices) { for (let i = 0; i < 20 && await ev('!!(dlg && !page().o)'); i++) { await p.keyboard.press('e'); await wait(40); } await ev('dlg && (dlg.ch=999)'); await p.keyboard.press(String(c)); await wait(80); } await closeDlg(); };
   await ev("localStorage.clear(); loadProfile();");
-  await p.keyboard.press('n'); await wait(200); await check('asks for a name', "G.state==='name'"); await sh('00_name');
-  await p.keyboard.type('ada'); await p.keyboard.press('Enter'); await wait(4300); await check('hero named', "profile.name==='Ada' && SELF.name==='Ada'");
+  await p.keyboard.press('n'); await wait(200);
+  if (await ev('ASK_NAME')) { await check('asks for a name', "G.state==='name'"); await sh('00_name'); await p.keyboard.type('ada'); await p.keyboard.press('Enter'); await wait(4300); await check('hero named', "profile.name==='Ada' && SELF.name==='Ada'"); }
+  else { await wait(4100); await check('no name prompt (switched off)', "G.state==='intro'"); }
   await sh('01_intro'); await closeDlg(); await wait(300); await sh('01_start');
   await check('intro choice counted a tone', "game.tone('kind') + game.tone('cheeky') === 1");
   await check('intro done, playing', "G.state==='play'");
@@ -26,7 +27,9 @@ const shots = process.env.SHOTS; // folder for screenshots, optional
   await ev("(()=>{const c=game.prop('c_grove');pl.x=c.x-60;pl.y=c.y;})()"); await wait(100); const cx0 = await ev("game.prop('c_grove').x");
   await p.keyboard.down('d'); await wait(700); await p.keyboard.up('d'); await check('crate pushed', `game.prop('c_grove').x > ${cx0} + 30`);
   await ev("(()=>{const c=game.prop('c_grove'),q=game.prop('p_grove');c.x=c.col.x=q.x;c.y=c.col.y=q.y;pl.x=q.x;pl.y=q.y+120;})()"); await wait(300);
-  await check('grove gate opens', "S.f.open_g_grove && game.prop('g_grove').cols.every(c=>c.r===0)"); await sh('02a_grove');
+  await check('grove gate opens', "S.f.open_g_grove && game.prop('g_grove').cols.every(c=>c.r===0)");
+  await ev("(()=>{const f=game.prop('g_grove').f;pl.x=f.x+Math.cos(f.ga)*(f.r+60);pl.y=f.y+Math.sin(f.ga)*(f.r+60);moveT={x:f.x,y:f.y};})()"); await wait(2500);
+  await check('can walk through the open gate', "(f => Math.hypot(pl.x-f.x,pl.y-f.y) < 40)(game.prop('g_grove').f)"); await sh('02a_grove');
   for (const it of await ev("W.items.filter(i=>i.id==='bush').slice(0,5).map(i=>[i.x,i.y])")) { await ev(`pl.x=${it[0]};pl.y=${it[1]}`); await wait(120); }
   await talk("game.npc('pip')"); await check('coil from Pip', "S.inv.coil===1 && S.f.pip===2");
   await talk("game.npc('grob')", 1); await go('W.companion', 20); await wait(200); await check('Nibbles follows', "W.companion.mode==='follow'");

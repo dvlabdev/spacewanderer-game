@@ -15,7 +15,9 @@ const SELF = { name: 'You', look: 'astro' };
 const AI = { name: 'Bix', look: 'shipai', tag: '#7ff5ff' };
 const TONES = { kind: { icon: '♥', col: '#ff7ad9', label: 'kind' }, cheeky: { icon: '✌', col: '#ffb347', label: 'cheeky' } };
 let dlg = null;
-const heroName = () => (typeof profile !== 'undefined' && profile && profile.name) || 'Wanderer';
+// Naming the hero at the start: switched off for now (set true to ask again; the rest of the code is ready).
+const ASK_NAME = false;
+const heroName = () => (ASK_NAME && typeof profile !== 'undefined' && profile && profile.name) || 'Wanderer';
 const subName = t => t.replace(/\{name\}/g, heroName());
 function say(who, pages) {
   if (!pages || !pages.length) return;

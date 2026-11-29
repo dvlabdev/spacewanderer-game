@@ -121,7 +121,7 @@ The series story (every planet adds a piece):
 - The tone is comedy with a heartfelt core. Villains can be beaten, or redeemed when it serves the story.
 
 How to write it:
-- **The hero is mostly quiet.** The player picks a name once (`{name}` in any text, or `g.hero()`). The hero speaks through short answer choices.
+- **The hero is mostly quiet.** `{name}` in any text (or `g.hero()`) is the hero's name. Naming at the start is switched off for now (`ASK_NAME` in `src/engine/dialog.js`), so it reads "Wanderer". The hero speaks through short answer choices.
 - **Bix carries the comedy and the hints.** Use `{ w: g.ai, t }` in pages. Things you examine are described by Bix by default.
 - **Answers can carry a tone:** `{ t, tone: 'kind' | 'cheeky', f }`. Tones are counted in the profile (`g.tone('kind')`) and shown on the end screen. Use 2 or 3 tone choices per planet, and let neither be the "wrong" one.
 - After a question, the answer's pages play, then any pages that came after the question.

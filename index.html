@@ -483,6 +483,7 @@ function freeSpot(c, rad, minD = 0) {
 }
 function collide(o, r) {
   for (let it = 0; it < 2; it++) for (const c of W.col) {
+    if (c.r <= 0) continue; // open gates set their colliders to 0
     const dx = o.x - c.x, dy = o.y - c.y; if (Math.abs(dx) > c.r + r || Math.abs(dy) > c.r + r) continue;
     const d = Math.hypot(dx, dy) || 1, m = c.r + r; if (d < m) { o.x = c.x + dx / d * m; o.y = c.y + dy / d * m; }
   }
@@ -555,7 +556,9 @@ const SELF = { name: 'You', look: 'astro' };
 const AI = { name: 'Bix', look: 'shipai', tag: '#7ff5ff' };
 const TONES = { kind: { icon: '♥', col: '#ff7ad9', label: 'kind' }, cheeky: { icon: '✌', col: '#ffb347', label: 'cheeky' } };
 let dlg = null;
-const heroName = () => (typeof profile !== 'undefined' && profile && profile.name) || 'Wanderer';
+// Naming the hero at the start: switched off for now (set true to ask again; the rest of the code is ready).
+const ASK_NAME = false;
+const heroName = () => (ASK_NAME && typeof profile !== 'undefined' && profile && profile.name) || 'Wanderer';
 const subName = t => t.replace(/\{name\}/g, heroName());
 function say(who, pages) {
   if (!pages || !pages.length) return;
@@ -743,7 +746,7 @@ SW.gadgets.hopboots = {
     for (const d of [130, 110, 90, 70]) {
       const ex = pl.x + pl.dx * d, ey = pl.y + pl.dy * d;
       if (ex < 45 || ey < 45 || ex > W.w - 45 || ey > W.h - 30) continue;
-      if (W.col.some(c => dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
+      if (W.col.some(c => c.r > 0 && dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
       pl.hop = { k: 0, sx: pl.x, sy: pl.y, ex, ey }; moveT = pend = null;
       snd('hop'); puff(pl.x, pl.y, '#ffffff', 6, 'dust', 60, 7); return;
     }
@@ -1351,7 +1354,7 @@ const parts = [], floats = [];
 // ---------------------------------------------------------------- saves
 const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = profile.name || 'You'; }
+function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = (ASK_NAME && profile.name) || 'You'; }
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
 const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
@@ -1878,7 +1881,7 @@ function drawTitle() {
   ctx.globalAlpha = .6 + Math.sin(T * 4) * .4;
   outlined(saved ? 'Click or press any key to continue  ·  N: new game' : 'Click or press any key to start', VW / 2, VH * .27 + ts * 2.1, Math.max(15, ts * .24), '#ffffff', 'center');
   ctx.globalAlpha = 1;
-  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
+  const rep = totalRep(); if (rep || profile.gadgets.length) outlined(`${ASK_NAME && profile.name ? profile.name + ', ' : ''}★ ${rankName(rep)}  ·  reputation ${rep}${profile.gadgets.length ? '  ·  gadgets: ' + ownedGadgets().map(g => g.name).join(', ') : ''}`, VW / 2, VH - 24, 13, '#ff9ae6', 'center');
 }
 // ---------------------------------------------------------------- naming the hero (once, kept in the profile)
 const NAMES = ['Nova', 'Comet', 'Juno', 'Pix', 'Rio', 'Sol', 'Kit', 'Ziggy', 'Vega', 'Moss'];
@@ -1888,7 +1891,7 @@ Object.assign(nameIn, { maxLength: 12, autocomplete: 'off' }); Object.assign(nam
 document.body.appendChild(nameIn);
 nameIn.addEventListener('input', () => { nameBuf = nameIn.value.slice(0, 12); });
 function beginGame(fresh) {
-  if (profile.name) return startPlanet(nextPlanet(), fresh);
+  if (profile.name || !ASK_NAME) return startPlanet(nextPlanet(), fresh);
   G.state = 'name'; nameFresh = fresh; nameBuf = nameIn.value = '';
 }
 function nameKey(k, raw) {

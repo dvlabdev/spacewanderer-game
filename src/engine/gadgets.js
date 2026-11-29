@@ -13,7 +13,7 @@ SW.gadgets.hopboots = {
     for (const d of [130, 110, 90, 70]) {
       const ex = pl.x + pl.dx * d, ey = pl.y + pl.dy * d;
       if (ex < 45 || ey < 45 || ex > W.w - 45 || ey > W.h - 30) continue;
-      if (W.col.some(c => dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
+      if (W.col.some(c => c.r > 0 && dist(ex, ey, c.x, c.y) < c.r + 16)) continue;
       pl.hop = { k: 0, sx: pl.x, sy: pl.y, ex, ey }; moveT = pend = null;
       snd('hop'); puff(pl.x, pl.y, '#ffffff', 6, 'dust', 60, 7); return;
     }
