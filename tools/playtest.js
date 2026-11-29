@@ -20,16 +20,28 @@ const shots = process.env.SHOTS; // folder for screenshots, optional
   await closeDlg(); await check('3 plates + claw', "S.inv.scrap===3 && S.f.claw");
   await talk("game.npc('moru')"); await check('met Moru, chapter 2', "S.f.metMoru && chapterNow()===2 && S.inv.glims===10");
   await talk("game.npc('pip')", 1);
+  await ev("(()=>{const c=game.prop('c_grove');pl.x=c.x-60;pl.y=c.y;})()"); await wait(100); const cx0 = await ev("game.prop('c_grove').x");
+  await p.keyboard.down('d'); await wait(700); await p.keyboard.up('d'); await check('crate pushed', `game.prop('c_grove').x > ${cx0} + 30`);
+  await ev("(()=>{const c=game.prop('c_grove'),q=game.prop('p_grove');c.x=c.col.x=q.x;c.y=c.col.y=q.y;pl.x=q.x;pl.y=q.y+120;})()"); await wait(300);
+  await check('grove gate opens', "S.f.open_g_grove && game.prop('g_grove').cols.every(c=>c.r===0)"); await sh('02a_grove');
   for (const it of await ev("W.items.filter(i=>i.id==='bush').slice(0,5).map(i=>[i.x,i.y])")) { await ev(`pl.x=${it[0]};pl.y=${it[1]}`); await wait(120); }
   await talk("game.npc('pip')"); await check('coil from Pip', "S.inv.coil===1 && S.f.pip===2");
   await talk("game.npc('grob')", 1); await go('W.companion', 20); await wait(200); await check('Nibbles follows', "W.companion.mode==='follow'");
   await ev("W.companion.x=game.npc('grob').x;W.companion.y=game.npc('grob').y+60"); await talk("game.npc('grob')");
   await check('Hop-Boots + companion, chapter 3', "S.f.boots && hasGadget('hopboots') && W.companion.mode==='pal' && chapterNow()===3");
+  const g0 = await ev('S.inv.glims'); await talk("game.prop('log1')"); await check('hollow log searched', `S.inv.glims === ${g0} + 6`);
+  await go("game.prop('p_garden')", 60); await p.keyboard.press('e'); await wait(100); await closeDlg();
+  await ev("(()=>{const c=W.companion,q=game.prop('p_garden');c.x=q.x;c.y=q.y;})()"); await wait(400);
+  await check('Nibbles sits, garden opens', "W.companion.sit===game.prop('p_garden') && S.f.open_g_garden");
+  await go("game.prop('p_garden')", 60); await p.keyboard.press('e'); await wait(100); await closeDlg(); await check('Nibbles comes back', '!W.companion.sit');
+  await go("game.prop('pad_crash')", 0); await wait(100); await go("game.prop('pad_village')", 45); await wait(100);
+  await ev("travel(game.prop('pad_crash'))"); await wait(150); await check('pads found, fast travel', "S.f.pad_pad_crash && S.f.pad_pad_village && Math.hypot(pl.x-game.prop('pad_crash').x,pl.y-game.prop('pad_crash').y)<60");
   for (const it of await ev("W.items.filter(i=>i.id==='crystal').map(i=>[i.x,i.y])")) { await ev(`pl.x=${it[0]};pl.y=${it[1]}`); await wait(120); }
   await sh('02_crystals');
   await talk("game.npc('zib')", 2, 1); await check('Fuel Cell bought', "S.inv.fuel===1");
   await ev("(()=>{const o=at({at:'camp',r:340,toward:'crystal'});pl.x=o.x;pl.y=o.y;const k=at('camp');const d=Math.hypot(k.x-o.x,k.y-o.y);pl.dx=(k.x-o.x)/d;pl.dy=(k.y-o.y)/d;})()"); await wait(600); await sh('03_gorge');
-  await p.keyboard.press(' '); await wait(800); await check('hopped into the camp', "game.inside()");
+  await ev('pl.inv = 4'); // drones orbit at random: skip stealth here so the run is repeatable
+  await p.keyboard.press(' '); for (let i = 0; i < 30 && !await ev('game.inside() && !pl.hop'); i++) await wait(100); await check('hopped into the camp', "game.inside()");
   await talk("game.prop('note')", ); await check('read the note', "S.f.read_note");
   await ev("pl.inv=99"); await go("({x:at('camp').x,y:at('camp').y+50})", 50); await sh('04_camp');
   await ev("pressSwitch(game.prop('sw_b'))"); await check('wrong order resets', "!S.f.seq_beacon");

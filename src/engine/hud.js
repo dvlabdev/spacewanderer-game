@@ -47,13 +47,15 @@ function drawHUD() {
     const g = goal(); font(sm ? 14 : 16); const t = '➤ ' + g.t, tw = Math.min(VW - 24, ctx.measureText(t).width + 28);
     panel(VW / 2 - tw / 2, VH - (sm ? 74 : 82), tw, 34, 'rgba(43,35,64,.85)'); ctx.fillStyle = '#ffd84d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, VH - (sm ? 57 : 65), VW - 40);
     const gk = ownedGadgets().map(gd => `${gd.keyName}: ${gd.verb}`).join(' · ');
-    const hint = isTouch ? 'Tap to walk · tap locals to talk' : `WASD: move · E: talk${gk ? ' · ' + gk : ''} · M: map · Q: quests · X: sound`;
+    const hint = isTouch ? 'Tap to walk (far = run) · tap things to use them' : `WASD: move · Shift: run · E: use${gk ? ' · ' + gk : ''} · H: hint · M: map · Q: quests`;
     outlined(hint, VW / 2, VH - (sm ? 26 : 30), 13, '#ffffff', 'center');
   }
   // buttons
   if (G.state === 'play') {
     btn(12, 60, '🗺', () => { showMap = !showMap; });
     btn(58, 60, muted ? '🔇' : '🔊', () => { muted = !muted; });
+    btn(104, 60, hintCD > 0 ? String(Math.ceil(hintCD)) : '💡', askHint);
+    btn(150, 60, '🧭', toggleAssist); if (profile.assist) { ctx.strokeStyle = '#7dde7d'; ctx.lineWidth = 3; rr(150, 60, 38, 38, 14); ctx.stroke(); ctx.strokeStyle = OL; }
     if (isTouch) ownedGadgets().forEach((gd, i) => { const s = 64, x = VW - s - 16, y = VH - s - 100 - i * (s + 12); panel(x, y, s, s, '#ffd84d'); outlined(gd.button, x + s / 2, y + s / 2 + 1, 16, '#fff', 'center'); uiRects.push({ x, y, w: s, h: s, f: () => gd.use() }); });
   }
   // toasts + chapter banner
@@ -69,7 +71,7 @@ function drawHUD() {
 function drawMap() {
   const P = W.P, s = Math.min((VW - 40) / W.w, (VH - 140) / W.h), mw = W.w * s, mh = W.h * s, mx = (VW - mw) / 2, my = (VH - mh) / 2 + 10;
   ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, 0, VW, VH);
-  panel(mx - 10, my - 44, mw + 20, mh + 54, '#fff4dc');
+  panel(mx - 10, my - 44, mw + 20, mh + 72, '#fff4dc');
   outlined(`Map of ${P.name}`, VW / 2, my - 22, 18, '#ffd84d', 'center');
   ctx.save(); rr(mx, my, mw, mh, 8); ctx.clip();
   ctx.fillStyle = P.base.ground; ctx.fillRect(mx, my, mw, mh);
@@ -79,9 +81,15 @@ function drawMap() {
   ctx.fillStyle = '#5cc8e8'; for (const c of W.water) { circ(mx + c.x * s, my + c.y * s, c.r * s); ctx.fill(); }
   ctx.strokeStyle = '#3d2f63'; ctx.lineWidth = Math.max(3, 60 * s); for (const ch of W.chasms) { circ(mx + ch.x * s, my + ch.y * s, ch.r * s); ctx.stroke(); }
   ctx.fillStyle = 'rgba(43,35,64,.25)'; for (const d of W.decor) { circ(mx + d.x * s, my + d.y * s, Math.max(1.2, d.r * s * .7)); ctx.fill(); }
+  for (const o of W.props) if (o.kind === 'pad' && S.f['pad_' + o.id]) { circ(mx + o.x * s, my + o.y * s, 5); fs('#7ff5ff'); }
+  // fog: the map fills in as you explore (soft blobs over unseen cells)
+  ctx.fillStyle = '#e8dcc0'; const cs = SEEN * s;
+  for (let i = 0; i < W.seen.length; i++) if (!W.seen[i]) { const x = i % W.seenW, y = i / W.seenW | 0; circ(mx + (x + .5) * cs, my + (y + .5) * cs, cs * .85); ctx.fill(); }
   ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; rr(mx, my, mw, mh, 8); ctx.stroke();
-  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(t, mx + q.x * s, my + q.y * s, 13, '#fff', 'center'); }
-  const g = goal(); if (g.o) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
+  const seenAt = q => W.seen[(q.y / SEEN | 0) * W.seenW + (q.x / SEEN | 0)];
+  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(seenAt(q) ? t : '?', mx + q.x * s, my + q.y * s, 13, seenAt(q) ? '#fff' : '#bfa98a', 'center'); }
+  const g = goal(); if (g.o && (profile.assist || hintT > 0)) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
+  else if (g.o) { ctx.strokeStyle = 'rgba(214,69,69,.6)'; ctx.setLineDash([6, 5]); circ(mx + g.o.x * s + 18 * s * Math.sin(g.o.x), my + g.o.y * s + 18 * s * Math.cos(g.o.y), 260 * s); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = OL; }
   circ(mx + pl.x * s, my + pl.y * s, 6); fs('#ff5d5d');
-  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● next goal    (M or tap to close)', VW / 2, my + mh + 2);
+  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● launch pad    ◌ somewhere around here    (M or tap to close)', VW / 2, my + mh + 16);
 }

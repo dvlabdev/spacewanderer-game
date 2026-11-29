@@ -8,7 +8,7 @@ const G = { state: 'title', P: null };
 let T = 0, ST = 0, LT = 0, ET = 0, shake = 0, isTouch = false;
 let S = null;            // progress on the current planet (saved per planet)
 let profile = null;      // carries over between planets: gadgets, reputation, finished planets
-let moveT = null, pend = null, near = null;
+let moveT = null, pend = null, near = null, hintT = 0, hintCD = 0, idleT = 0;
 const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true, dx: 1, dy: 0, z: 0, inv: 0, hop: null };
 const cam = { x: 0, y: 0 };
 const parts = [], floats = [];
@@ -27,6 +27,7 @@ function savePlanet() {
   store.set(planetKey(W.P.id), { S, px: pl.x, py: pl.y,
     items: W.items.map(i => (i.taken ? 1 : 0) + (i.n > 0 ? 0 : 2)), digs: W.digs.map(d => d.st === 1 ? 0 : d.st),
     comp: W.companion && { mode: W.companion.mode, x: W.companion.x, y: W.companion.y },
+    crates: W.props.filter(o => o.kind === 'crate').map(o => [Math.round(o.x), Math.round(o.y)]), seen: Array.from(W.seen).join(''),
     rival: W.rival && (W.rival.mode === 'chase' ? 'home' : W.rival.mode) });
 }
 function loadPlanet(P) {
@@ -35,6 +36,8 @@ function loadPlanet(P) {
   W.items.forEach((it, k) => { const v = s.items[k] || 0; it.taken = !!(v & 1); it.n = v & 2 ? 0 : 1; });
   W.digs.forEach((d, k) => d.st = s.digs[k] || 0);
   if (W.companion && s.comp) Object.assign(W.companion, s.comp);
+  if (s.crates) W.props.filter(o => o.kind === 'crate').forEach((o, k) => { if (s.crates[k]) { [o.x, o.y] = s.crates[k]; o.col.x = o.x; o.col.y = o.y; } });
+  if (s.seen) for (let i = 0; i < W.seen.length; i++) W.seen[i] = s.seen.charCodeAt(i) === 49 ? 1 : 0;
   if (W.rival && s.rival) { W.rival.mode = s.rival; if (s.rival === 'home' || s.rival === 'retreat') { W.rival.mode = 'home'; W.rival.x = W.rival.hx; W.rival.y = W.rival.hy; } }
   return true;
 }
@@ -137,7 +140,7 @@ function onKey(k) {
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) {
     const p = page();
-    if (p.o && /^[1-4]$/.test(k)) return dlgChoose(+k - 1);
+    if (p.o && /^[1-6]$/.test(k)) return dlgChoose(+k - 1);
     if (p.o && (k === 'arrowup' || k === 'w')) dlg.sel = (dlg.sel + p.o.length - 1) % p.o.length;
     if (p.o && (k === 'arrowdown' || k === 's')) dlg.sel = (dlg.sel + 1) % p.o.length;
     if (k === 'e' || k === ' ' || k === 'enter') dlgAdvance();
@@ -150,6 +153,8 @@ function onKey(k) {
   if ((k === 'e' || k === ' ' || k === 'enter') && near) interact(near);
   if (k === 'm' || k === 'tab') showMap = !showMap;
   if (k === 'q') logOpen = !logOpen;
+  if (k === 'h') askHint();
+  if (k === 'g') toggleAssist();
   if (k === 'escape') showMap = false;
 }
 cv.addEventListener('pointerdown', e => {
@@ -170,10 +175,24 @@ cv.addEventListener('pointerdown', e => {
 function endContinue() { const i = planetIndex(); if (SW.planets[i + 1]) startPlanet(SW.planets[i + 1], true); else toTitle(); }
 
 // ---------------------------------------------------------------- interaction
-function interactables() { const L = [...W.npcs, ...W.props, W.ship]; if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L; }
+function interactables() {
+  const L = [...W.npcs, ...W.props.filter(o => { const k = kindOf(o); return !(k && (k.passive || (k.canInteract && !k.canInteract(o)))); }), W.ship];
+  if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L;
+}
+const VERBS = { npc: 'Talk', rival: 'Talk', ship: 'Check', note: 'Read', switch: 'Press', chest: 'Open' };
+const verbOf = o => o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 'Examine';
+// Optional help: a hint ping (cooldown) shows the way for a few seconds; "assist" keeps the arrow on.
+function askHint() {
+  if (hintCD > 0) { floatText(`Antenna recharging... ${Math.ceil(hintCD)}s`, '#bfe3ff'); return; }
+  hintT = 7; hintCD = 20; snd('blip'); tone(880, .3, 'sine', .1, 1320);
+  const g = goal(); floatText(g.dir || 'Ping! Follow the arrow.', '#7ff5ff');
+  if (W.companion && W.companion.mode === 'pal') W.companion.lead = 3;
+}
+function toggleAssist() { profile.assist = !profile.assist; saveProfile(); toast(profile.assist ? 'Assist: arrow always on' : 'Assist off: explore! (H for a hint)'); }
 function interact(o) {
   const P = W.P;
   if (o.kind === 'ship') return say(SELF, shipTalk());
+  if (kindOf(o) && kindOf(o).interact) return kindOf(o).interact(o);
   if (o.kind === 'switch') return pressSwitch(o);
   if (o.kind === 'npc' && o.shop && !P.talk[o.id]) return say(o, shop(o, o.shop.hello || 'Welcome!'));
   if (o.kind === 'note') S.f['read_' + o.id] = true;
@@ -237,7 +256,7 @@ function updateIntro(dt) {
   if (ST > 3.6 && !dlg && !S.f.introDone) {
     S.f.introDone = true;
     const L = W.P.intro.lines.map(t => ({ t }));
-    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (or tap where to go). Press E near someone to talk. M opens the map.', f: () => { G.state = 'play'; } });
+    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H pings a hint, M opens the map.', f: () => { G.state = 'play'; } });
     say(SELF, L);
   }
   camFollow(dt, sp.x + 60, sp.y - 60, 3);
@@ -245,7 +264,10 @@ function updateIntro(dt) {
 function stepToward(o, tx, ty, sp, dt) { const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy); if (d < 4) return true; const s = Math.min(d, sp * dt); o.x += dx / d * s; o.y += dy / d * s; if (Math.abs(dx) > 2) o.face = dx > 0 ? 1 : -1; return false; }
 function updatePlay(dt) {
   const P = W.P;
-  S.t += dt; pl.inv = Math.max(0, pl.inv - dt);
+  S.t += dt; pl.inv = Math.max(0, pl.inv - dt); hintT = Math.max(0, hintT - dt); hintCD = Math.max(0, hintCD - dt);
+  for (const o of W.props) { const k = kindOf(o); if (k && k.update) k.update(o, dt); }
+  // map fog: reveal around the player
+  { const cx = pl.x / SEEN | 0, cy = pl.y / SEEN | 0; for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 4; x <= cx + 4; x++) if (x >= 0 && y >= 0 && x < W.seenW && y * W.seenW + x < W.seen.length && (x - cx) ** 2 + (y - cy) ** 2 < 14) W.seen[y * W.seenW + x] = 1; }
   const c = chapterNow(); if (c !== S.ch) { S.ch = c; chapT = 3.5; snd('quest'); }
   // ---- player movement
   let ix = 0, iy = 0;
@@ -260,13 +282,15 @@ function updatePlay(dt) {
     }
   }
   const l = Math.hypot(ix, iy);
-  pl.moving = l > 0 && !pl.hop;
+  pl.moving = l > 0 && !pl.hop; idleT = pl.moving || dlg ? 0 : idleT + dt;
   if (pl.hop) SW.gadgets.hopboots.update(dt);
   else if (l) {
     const ox = pl.x, oy = pl.y; pl.dx = ix / l; pl.dy = iy / l;
-    pl.x += pl.dx * 240 * dt; pl.y += pl.dy * 240 * dt; collide(pl, 16);
+    const run = keys.shift || (moveT && Math.hypot(moveT.x - pl.x, moveT.y - pl.y) > 380), sp = run ? 340 : 240; pl.running = run;
+    pushCrates(dt);
+    pl.x += pl.dx * sp * dt; pl.y += pl.dy * sp * dt; collide(pl, 16);
     if (Math.abs(ix) > .2) pl.face = ix > 0 ? 1 : -1;
-    pl.walk += dt * 11;
+    pl.walk += dt * (run ? 15 : 11);
     if (moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) { for (const gd of ownedGadgets()) gd.onBlocked && gd.onBlocked(); moveT = null; }
     if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: '#e9d6a6', type: 'dust', g: 0 });
   }
@@ -301,10 +325,14 @@ function updateCompanion(dt) {
   if (c.mode === 'lost' && dn < 55 && c.squeak < 0) { c.squeak = 2; W.P.companion.onTouch(S, game, c); }
   let tx = null, ty = null, sp = 280;
   if ((c.mode === 'follow' || c.mode === 'pal') && dn > 60) { tx = pl.x - pl.face * 40; ty = pl.y + 10; }
+  // when you stand around for a while, the companion runs a little way toward the goal
+  if (c.mode === 'pal' && idleT > 9 && !c.sit) { c.lead = 3; idleT = -6; }
+  if (c.lead > 0) { c.lead -= dt; const g = goal(); if (g.o) { const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy) || 1, k = Math.min(200, d); tx = pl.x + dx / d * k; ty = pl.y + dy / d * k; if (!c.said) { c.said = 1; floatText(c.leadText || 'This way!', c.look.col, c.x, c.y - 45); snd('squeak'); } } } else c.said = 0;
   if (c.mode === 'home') { const h = at(c.home); tx = h.x; ty = h.y; }
   if (c.mode === 'pal') {
-    if (dn > 500 || (pl.hop && insideChasm(pl.x, pl.y) !== insideChasm(c.x, c.y))) { c.x = pl.x - pl.face * 40; c.y = pl.y + 10; }
-    if (c.digs) {
+    if (c.sit) { tx = c.sit.x; ty = c.sit.y; sp = 220; }
+    else if (dn > 500 || (pl.hop && insideChasm(pl.x, pl.y) !== insideChasm(c.x, c.y))) { c.x = pl.x - pl.face * 40; c.y = pl.y + 10; }
+    if (c.digs && !c.sit && !(c.lead > 0)) {
       const spot = W.digs.find(d => d.st === 0 && dist(d.x, d.y, c.x, c.y) < 200 && dist(d.x, d.y, pl.x, pl.y) < 260) || W.digs.find(d => d.st === 1);
       if (spot) {
         if (spot.st === 0) { spot.st = 1; spot.t = 0; snd('squeak'); floatText(c.sniff || 'Sniff sniff!', c.look.col, c.x, c.y - 45); }
@@ -326,7 +354,7 @@ function updatePatrols(dt) {
     const sg = Math.sign(d.speed); d.dx = -Math.sin(d.a) * sg; d.dy = Math.cos(d.a) * sg;
     if (!dlg && !pl.inv && !pl.hop) {
       const px = pl.x - d.x, py = pl.y - d.y, pd = Math.hypot(px, py);
-      if (pd < d.cone && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(d.spread)) {
+      if (pd < d.cone && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(d.spread) && !inCover(pl.x, pl.y) && !sightBlocked(d.x, d.y, pl.x, pl.y)) {
         d.alarm = .6; snd('zap'); shake = 14; burst(pl.x, pl.y - 30, '#ffd84d', 24, 240);
         const o = at(P.patrolToss); pl.x = o.x; pl.y = o.y; pl.hop = null; pl.inv = 1.5; moveT = pend = null;
         toast(P.spottedText || 'ZAP! You got caught!'); P.onSpotted && P.onSpotted(S, game);
@@ -403,7 +431,7 @@ function drawEntity(o) {
     case 'dig': return SW.art.dig.draw(o);
     case 'pickup': return SW.art[o.look].draw(o);
     case 'decor': return SW.art[o.type].draw(o);
-    default: return SW.art[o.art || o.kind].draw(o); // props
+    default: return kindOf(o) && kindOf(o).draw ? kindOf(o).draw(o) : SW.art[o.art || o.kind].draw(o); // props
   }
 }
 function drawWorld() {
@@ -438,6 +466,17 @@ function drawWorld() {
   L.push(W.ship);
   L.sort((a, b) => a.y - b.y);
   for (const o of L) { ctx.strokeStyle = OL; ctx.lineWidth = 3; drawEntity(o); }
+  // ambient: butterflies flutter around and flee from you
+  for (const amb of P.ambient || []) {
+    if (amb.type !== 'butterflies') continue;
+    if (!amb.list) { const c = at(amb.at); amb.list = Array.from({ length: amb.n }, (_, i) => ({ x: c.x + Math.sin(i * 9.1) * amb.spread, y: c.y + Math.cos(i * 5.3) * amb.spread * .7, vx: 0, vy: 0, c: pick(['#ffb3d1', '#fff2a8', '#c9b6ff', '#7ff5ff']), p: i })); }
+    for (const b of amb.list) {
+      const d = dist(b.x, b.y, pl.x, pl.y); if (d < 110) { b.vx += (b.x - pl.x) / d * 30; b.vy += (b.y - pl.y) / d * 30; }
+      b.vx = (b.vx + Math.sin(T * 2 + b.p) * 4) * .95; b.vy = (b.vy + Math.cos(T * 1.7 + b.p * 2) * 4) * .95; b.x = clamp(b.x + b.vx * .016, 60, W.w - 60); b.y = clamp(b.y + b.vy * .016, 60, W.h - 60);
+      if (!inV(b.x, b.y)) continue; const f = Math.abs(Math.sin(T * 14 + b.p)) * 7 + 2, h = 26 + Math.sin(T * 3 + b.p) * 6;
+      ctx.fillStyle = 'rgba(35,25,60,.15)'; ell(b.x, b.y, 5, 2); ctx.fill(); ctx.lineWidth = 2; ell(b.x - f / 2, b.y - h, f / 2, 5); fs(b.c); ell(b.x + f / 2, b.y - h, f / 2, 5); fs(b.c); ctx.lineWidth = 3;
+    }
+  }
   // ambient: fireflies
   for (const amb of P.ambient || []) {
     if (amb.type !== 'fireflies') continue; const c = at(amb.at);
@@ -453,11 +492,11 @@ function drawWorld() {
     for (const o of interactables()) {
       const d = dist(pl.x, pl.y, o.x, o.y), show = o.kind === 'ship' ? d < 220 : o.kind === 'npc' || o.kind === 'rival' ? d < 160 : near === o;
       if (!show) continue;
-      const label = o.kind === 'ship' ? (game.missing().length ? 'Your ship (check)' : 'Your ship: ready!') : o.name;
+      const name = o.kind === 'ship' ? (game.missing().length ? 'Your ship' : 'Your ship: ready!') : o.name, label = near === o ? `${verbOf(o)} · ${name}` : name;
       tag(label, o.x, o.y - (o.tagY || (o.kind === 'ship' ? 95 : o.look && o.look.kid ? 62 : o.kind === 'npc' ? 80 : o.kind === 'rival' ? 125 : 55)), near === o);
     }
     const g = goal();
-    if (g.o && !showMap) { // objective arrow around the player
+    if (g.o && !showMap && (profile.assist || hintT > 0)) { // objective arrow: only with assist on or after a hint ping
       const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy);
       if (d > 150) { const a = Math.atan2(dy, dx), pr = 58 + Math.sin(T * 5) * 5; ctx.save(); ctx.translate(pl.x + Math.cos(a) * pr, pl.y - 30 + Math.sin(a) * pr); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); fs('#ffd84d'); ctx.restore(); }
     }

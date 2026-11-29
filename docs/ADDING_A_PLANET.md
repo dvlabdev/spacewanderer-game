@@ -56,9 +56,10 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
 | `water` | lakes made of circles (`blobs: [[dx, dy, r]]`), with lily `pads` |
 | `chasms` | ring-shaped gorges. Only Hop-Boots cross them. `entry` marks the hop spots |
 | `clear` | `[point, radius]` areas kept free of scattered decor |
+| `fences` | post rings `{ id, at, r, gate: point, gap? }`. The gap faces `gate`; close it with a `gate` prop |
 | `decor` | fixed scenery: `{ type, pos, r }`, or `{ type, at, ring: { r, angles } }` |
 | `paintGround(vis)` | optional extra ground painting, such as craters |
-| `ambient` | optional effects, such as `{ type: 'fireflies', at, n, spread }` |
+| `ambient` | optional effects: `{ type: 'fireflies' \| 'butterflies', at, n, spread }` |
 | `mapLabels` | `[text, position]` pairs shown on the map |
 
 **Things**
@@ -74,8 +75,24 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
 | `companion` | `{ id, name, style, look, pos, mode, digs?, onTouch(s, g, c) }` |
 | `rival` | `{ id, name, style, home, mode, chase: { speed, penalty, timeout, safe: [{ at, r, why, when? }], onEnd(why, s, g) } }` |
 | `patrols` | guards with searchlights: `{ around, r, speed, a, cone, spread }`, plus `patrolsOff(s)`, `patrolToss`, `spottedText`, `onSpotted` |
-| `props` | interactive objects: `{ id, kind, name, pos, ... }`. Kinds: `note`, `switch` (`group`, `k`, `c`), `chest` (`opens(s)`, `gives`), or any art name. `state(s, o)` sets how it looks |
+| `props` | interactive objects: `{ id, kind, name, pos, ... }`. Built-in: `note`, `switch` (`group`, `k`, `c`), `chest` (`opens(s)`, `gives`), or any art name. Engine kinds are listed below. `state(s, o)` sets how it looks |
 | `puzzles` | `{ group: { code, solved(s), onSolve(s, g), onWrong? } }`. Switches in a group must be pressed in `code` order |
+
+**Engine kinds** (`src/engine/things.js`). Each is used from `props`:
+
+| Kind | Properties | What it does |
+|---|---|---|
+| `crate` | `r?`, `ex?` | Pushed by walking into it. Presses plates and blocks drone searchlights. Pressing E offers to reset it to where it started, so there are no dead ends |
+| `plate` | | Pressed by a crate, the player, or the companion told to sit on it (E) |
+| `gate` | `fence`, `plates: [ids]`, `opened`, `ex`, `exOpen` | Closes a fence's gap. Opens for good when all its plates are pressed (flag `open_<id>`) |
+| `search` | `art`, `gives: { item: n }`, `found`, `empty` | Rummage once (flag `got_<id>`). Sparkles until searched |
+| `sign` | `art`, `solid?` | A landmark you examine. Its text is `talk[id]` |
+| `cover` | `r?` | Tall grass. Drones can't see you inside it |
+| `pad` | `name: 'Launch pad: <place>'` | Found when you walk near it. Then E travels between found pads |
+
+To add a kind: `SW.kinds.<name> = { verb, reach, canInteract?(o), passive?, init?(o), update?(o, dt), interact?(o), draw(o) }`. Use it in at least three places.
+
+**Pacing tools** built into the engine: Shift to sprint, H for a hint ping (arrow for 7 s, 20 s cooldown; the companion runs ahead), G to toggle the assist arrow, and a map that fills in as you explore. Goals can return `dir: 'text'` to word the hint ping. The arrow is hidden by default, so name landmarks and directions in dialogue.
 
 **Story**
 
@@ -103,15 +120,12 @@ Follow the style: a thick `OL` outline, flat fills, one highlight, a `shadow()` 
 
 ## Planned next (fits this structure)
 
-**Interaction kinds.** Each becomes an engine kind and is used from data:
-- `crate` / `boulder`: push, pull, block drones, fill gaps
-- `plate` / `lever`: Nibbles can sit on a plate
-- `carry`: fruit, batteries, rocks; pick up and throw
-- `examine` text on any entry
-- `search` on bushes and junk
+**Interaction kinds still to come:** `carry` (fruit, batteries, rocks; pick up and throw), `lever`, `boulder` (fills gaps), and `dig` spots for the player.
 
 **Gadgets.** Each is a `SW.gadgets` entry: scanner, magnet glove, flare.
 
 **Creatures.** These need a `critters` list with behaviours: flee, follow food, sleep.
 
-**Pacing.** Fast-travel pads, sprint, a map that fills in as you explore, landmarks, the companion leading the way, a hint ping, and an "assist" setting that turns the arrow back on.
+**UI module.** Journal, Backpack, hand-drawn Map, Ship screen, virtual stick on touch, speech bubbles.
+
+**Ship systems.** Hull, engine, navigation, shields and life support, each broken, patched or upgraded. Each planet needs one system to reach.

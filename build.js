@@ -2,7 +2,7 @@
 // Concatenates the engine and every planet into ONE playable index.html.
 // Also writes dev.html, which loads the source files directly (edit + refresh, no build).
 const fs = require('fs'), path = require('path');
-const ENGINE = ['core', 'draw', 'world', 'dialog', 'hud', 'gadgets'];   // game.js is always last
+const ENGINE = ['core', 'draw', 'world', 'dialog', 'hud', 'gadgets', 'things'];   // game.js is always last
 const root = __dirname, src = p => path.join(root, 'src', p);
 const planets = fs.readdirSync(src('planets')).filter(f => /^\d+-.+\.js$/.test(f)).sort();  // 01-verdalis.js, 02-..., in episode order
 const files = [...ENGINE.map(n => `engine/${n}.js`), ...planets.map(p => `planets/${p}`), 'engine/game.js'];

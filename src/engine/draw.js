@@ -57,6 +57,14 @@ SW.art.spire = { k: .7, colors: ['#7de3f4', '#f59ad8', '#b79cff'], draw(d) {
   const g = .5 + Math.sin(T * 2 + x) * .5; ctx.fillStyle = `rgba(255,255,255,${g * .8})`; star(x + r * .2, y - r * 2, 4 + g * 3);
 } };
 
+SW.art.post = { k: .9, draw(d) { const { x, y } = d; shadow(x, y + 2, 10); rr(x - 6, y - 34, 12, 34, 4); fs('#a58c6a'); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - 4, y - 31, 3, 26); } };
+SW.art.log = { draw(d) { // a hollow log (searchable)
+  const { x, y } = d; shadow(x, y + 2, 34); rr(x - 34, y - 26, 62, 26, 12); fs('#a0673f'); ell(x + 28, y - 13, 10, 13); fs('#c98a4b'); ell(x + 28, y - 13, 5, 7); fs(d.n ? '#3a2a20' : '#5b4030');
+  ctx.strokeStyle = '#7a4a2a'; ctx.beginPath(); ctx.moveTo(x - 22, y - 18); ctx.lineTo(x + 6, y - 18); ctx.moveTo(x - 14, y - 9); ctx.lineTo(x + 12, y - 9); ctx.stroke(); ctx.strokeStyle = OL;
+  ctx.fillStyle = '#5cbf6a'; ell(x - 14, y - 27, 10, 4); ctx.fill();
+} };
+SW.art.glim = { draw(g) { const b = bob(g.x, 2); ctx.globalAlpha = .7 + Math.sin(T * 5 + g.x) * .3; icon('glims', g.x, g.y - 12 + b); ctx.globalAlpha = 1; } };
+
 // ---------------------------------------------------------------- shared pickups (look names)
 SW.art.plate = { draw(s) { // a hull plate / generic scrap part
   const b = bob(s.x, 2); shadow(s.x, s.y + 2, 18);
@@ -75,7 +83,7 @@ SW.art.gem = { draw(c) {
   sparkle(8, -12, c.y);
   ctx.restore();
 } };
-SW.art.berrybush = { draw(b) { // a bush holding glowing berries until picked (b.n > 0)
+SW.art.berrybush = { k: 0, draw(b) { // a bush holding glowing berries until picked (b.n > 0)
   const { x, y } = b; shadow(x, y + 2, 26);
   puffy([[x - 12, y - 14, 14], [x + 12, y - 14, 14], [x, y - 24, 16]], '#3f9c63', 5);
   if (b.n > 0) {

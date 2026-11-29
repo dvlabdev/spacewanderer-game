@@ -157,6 +157,14 @@ SW.art.spire = { k: .7, colors: ['#7de3f4', '#f59ad8', '#b79cff'], draw(d) {
   const g = .5 + Math.sin(T * 2 + x) * .5; ctx.fillStyle = `rgba(255,255,255,${g * .8})`; star(x + r * .2, y - r * 2, 4 + g * 3);
 } };
 
+SW.art.post = { k: .9, draw(d) { const { x, y } = d; shadow(x, y + 2, 10); rr(x - 6, y - 34, 12, 34, 4); fs('#a58c6a'); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - 4, y - 31, 3, 26); } };
+SW.art.log = { draw(d) { // a hollow log (searchable)
+  const { x, y } = d; shadow(x, y + 2, 34); rr(x - 34, y - 26, 62, 26, 12); fs('#a0673f'); ell(x + 28, y - 13, 10, 13); fs('#c98a4b'); ell(x + 28, y - 13, 5, 7); fs(d.n ? '#3a2a20' : '#5b4030');
+  ctx.strokeStyle = '#7a4a2a'; ctx.beginPath(); ctx.moveTo(x - 22, y - 18); ctx.lineTo(x + 6, y - 18); ctx.moveTo(x - 14, y - 9); ctx.lineTo(x + 12, y - 9); ctx.stroke(); ctx.strokeStyle = OL;
+  ctx.fillStyle = '#5cbf6a'; ell(x - 14, y - 27, 10, 4); ctx.fill();
+} };
+SW.art.glim = { draw(g) { const b = bob(g.x, 2); ctx.globalAlpha = .7 + Math.sin(T * 5 + g.x) * .3; icon('glims', g.x, g.y - 12 + b); ctx.globalAlpha = 1; } };
+
 // ---------------------------------------------------------------- shared pickups (look names)
 SW.art.plate = { draw(s) { // a hull plate / generic scrap part
   const b = bob(s.x, 2); shadow(s.x, s.y + 2, 18);
@@ -175,7 +183,7 @@ SW.art.gem = { draw(c) {
   sparkle(8, -12, c.y);
   ctx.restore();
 } };
-SW.art.berrybush = { draw(b) { // a bush holding glowing berries until picked (b.n > 0)
+SW.art.berrybush = { k: 0, draw(b) { // a bush holding glowing berries until picked (b.n > 0)
   const { x, y } = b; shadow(x, y + 2, 26);
   puffy([[x - 12, y - 14, 14], [x + 12, y - 14, 14], [x, y - 24, 16]], '#3f9c63', 5);
   if (b.n > 0) {
@@ -331,6 +339,7 @@ function icon(k, x, y, col) {
 //  decor and entities; everything here is generic.
 // =====================================================================
 let W = null; // the current world
+const SEEN = 120; // map fog cell size
 
 // Resolve a position spec: 'pointName' | {at, dx, dy} | {at, r, a (radians)} | {at, r, toward: 'point'} | {x, y}
 function at(spec) {
@@ -347,7 +356,7 @@ function at(spec) {
 
 function buildWorld(P) {
   seedRng(P.seed || 1);
-  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
+  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
   for (const k in P.points) W.pt[k] = { ...P.points[k] };
 
   // ---- paths (quadratic curves sampled into points)
@@ -364,6 +373,13 @@ function buildWorld(P) {
     for (const [dx, dy] of w.pads || []) W.pads.push({ x: c.x + dx, y: c.y + dy });
   }
   for (const ch of P.chasms || []) { const c = at(ch.at); W.chasms.push({ ...ch, x: c.x, y: c.y }); }
+  // ---- fences: rings of posts with one gap (closed by a 'gate' prop). gate: point name the gap faces
+  for (const fd of P.fences || []) {
+    const c = at(fd.at), g = at(fd.gate), f = { ...fd, x: c.x, y: c.y, ga: Math.atan2(g.y - c.y, g.x - c.x), gw: (fd.gap || 70) / 2 / fd.r };
+    W.fences.push(f);
+    const n = Math.ceil(TAU * f.r / 34);
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, da = Math.atan2(Math.sin(a - f.ga), Math.cos(a - f.ga)); if (Math.abs(da) < f.gw + .12) continue; addDecor(fd.post || 'post', c.x + Math.cos(a) * f.r, c.y + Math.sin(a) * f.r, 12); }
+  }
 
   // ---- colliders from water and chasms
   for (const c of W.water) W.col.push({ x: c.x, y: c.y, r: c.r - 14 });
@@ -403,7 +419,9 @@ function buildWorld(P) {
   // ---- pickups: { id, look, item, n, near, rad, min, ... }
   for (const pk of P.pickups || []) {
     for (let i = 0; i < (pk.n || 1); i++) {
-      const p = pk.pos ? at(pk.pos) : freeSpot(at(pk.near), pk.rad || 300, pk.min || 0);
+      let p; if (pk.pos) p = at(pk.pos);
+      else if (pk.alongPaths) { const ps = spick(W.paths), q = ps[3 + (rnd() * (ps.length - 6) | 0)]; p = freeSpot(q, 110, 45); }
+      else p = freeSpot(at(pk.near), pk.rad || 300, pk.min || 0);
       W.items.push({ ...pk, ...p, kind: 'pickup', idx: W.items.length, a: R(-.6, .6), stays: !!pk.stays, n: 1, taken: false });
     }
   }
@@ -411,12 +429,14 @@ function buildWorld(P) {
 
   // ---- characters and props
   for (const n of P.npcs || []) { const p = at(n.pos); W.npcs.push({ ...n, kind: 'npc', x: p.x, y: p.y, sx: p.x, sy: p.y, ph: Math.random() * 9, look: { ...n.look } }); }
-  for (const o of P.props || []) { const p = at(o.pos); W.props.push({ ...o, x: p.x, y: p.y }); if (o.solid) W.col.push({ x: p.x, y: p.y - 6, r: o.solid }); }
+  for (const o of P.props || []) { const p = o.pos ? at(o.pos) : { x: 0, y: 0 }; W.props.push({ ...o, x: p.x, y: p.y }); if (o.solid) W.col.push({ x: p.x, y: p.y - 6, r: o.solid }); }
   for (const d of P.patrols || []) W.patrols.push({ ...d, c: at(d.around), x: 0, y: 0, dx: 0, dy: 0, z: 34, a: d.a || 0, kind: 'patrol' });
   if (P.companion) { const p = at(P.companion.pos); W.companion = { ...P.companion, kind: 'companion', x: p.x, y: p.y, sx: p.x, sy: p.y, look: { ...P.companion.look } }; }
   if (P.rival) { const p = at(P.rival.home); W.rival = { ...P.rival, kind: 'rival', x: p.x, y: p.y, hx: p.x, hy: p.y, t: 0, stun: 0, z: 0, face: -1 }; }
   const sp = at(P.ship.pos); W.ship = { kind: 'ship', name: 'Your ship', x: sp.x, y: sp.y, ang: P.ship.ang ?? 1.25, alt: 0, fl: 0, wreck: true, landed: true };
   W.shipCol = { x: sp.x, y: sp.y, r: 70 }; W.col.push(W.shipCol);
+  for (const o of W.props) { const k = SW.kinds[o.kind]; if (k && k.init) k.init(o); }
+  W.seen = new Uint8Array(Math.ceil(W.w / SEEN) * Math.ceil(W.h / SEEN)); W.seenW = Math.ceil(W.w / SEEN);
   rnd = Math.random;
   return W;
 }
@@ -439,6 +459,7 @@ function isFree(x, y, r, gap = 10) {
   if (nearPath(x, y, r + 40) || inWater(x, y, r + 30)) return false;
   for (const ch of W.chasms) if (dist(x, y, ch.x, ch.y) < ch.r + 60 + r) return false;
   for (const [p, c] of W.P.clear || []) { const q = at(p); if (dist(x, y, q.x, q.y) < c + r) return false; }
+  for (const f of W.fences) if (dist(x, y, f.x, f.y) < f.r + 50 + r) return false;
   for (const d of W.decor) if (Math.abs(d.x - x) < 120 && dist(x, y, d.x, d.y) < r + d.r + gap) return false;
   return true;
 }
@@ -633,13 +654,15 @@ function drawHUD() {
     const g = goal(); font(sm ? 14 : 16); const t = '➤ ' + g.t, tw = Math.min(VW - 24, ctx.measureText(t).width + 28);
     panel(VW / 2 - tw / 2, VH - (sm ? 74 : 82), tw, 34, 'rgba(43,35,64,.85)'); ctx.fillStyle = '#ffd84d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, VH - (sm ? 57 : 65), VW - 40);
     const gk = ownedGadgets().map(gd => `${gd.keyName}: ${gd.verb}`).join(' · ');
-    const hint = isTouch ? 'Tap to walk · tap locals to talk' : `WASD: move · E: talk${gk ? ' · ' + gk : ''} · M: map · Q: quests · X: sound`;
+    const hint = isTouch ? 'Tap to walk (far = run) · tap things to use them' : `WASD: move · Shift: run · E: use${gk ? ' · ' + gk : ''} · H: hint · M: map · Q: quests`;
     outlined(hint, VW / 2, VH - (sm ? 26 : 30), 13, '#ffffff', 'center');
   }
   // buttons
   if (G.state === 'play') {
     btn(12, 60, '🗺', () => { showMap = !showMap; });
     btn(58, 60, muted ? '🔇' : '🔊', () => { muted = !muted; });
+    btn(104, 60, hintCD > 0 ? String(Math.ceil(hintCD)) : '💡', askHint);
+    btn(150, 60, '🧭', toggleAssist); if (profile.assist) { ctx.strokeStyle = '#7dde7d'; ctx.lineWidth = 3; rr(150, 60, 38, 38, 14); ctx.stroke(); ctx.strokeStyle = OL; }
     if (isTouch) ownedGadgets().forEach((gd, i) => { const s = 64, x = VW - s - 16, y = VH - s - 100 - i * (s + 12); panel(x, y, s, s, '#ffd84d'); outlined(gd.button, x + s / 2, y + s / 2 + 1, 16, '#fff', 'center'); uiRects.push({ x, y, w: s, h: s, f: () => gd.use() }); });
   }
   // toasts + chapter banner
@@ -655,7 +678,7 @@ function drawHUD() {
 function drawMap() {
   const P = W.P, s = Math.min((VW - 40) / W.w, (VH - 140) / W.h), mw = W.w * s, mh = W.h * s, mx = (VW - mw) / 2, my = (VH - mh) / 2 + 10;
   ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, 0, VW, VH);
-  panel(mx - 10, my - 44, mw + 20, mh + 54, '#fff4dc');
+  panel(mx - 10, my - 44, mw + 20, mh + 72, '#fff4dc');
   outlined(`Map of ${P.name}`, VW / 2, my - 22, 18, '#ffd84d', 'center');
   ctx.save(); rr(mx, my, mw, mh, 8); ctx.clip();
   ctx.fillStyle = P.base.ground; ctx.fillRect(mx, my, mw, mh);
@@ -665,11 +688,17 @@ function drawMap() {
   ctx.fillStyle = '#5cc8e8'; for (const c of W.water) { circ(mx + c.x * s, my + c.y * s, c.r * s); ctx.fill(); }
   ctx.strokeStyle = '#3d2f63'; ctx.lineWidth = Math.max(3, 60 * s); for (const ch of W.chasms) { circ(mx + ch.x * s, my + ch.y * s, ch.r * s); ctx.stroke(); }
   ctx.fillStyle = 'rgba(43,35,64,.25)'; for (const d of W.decor) { circ(mx + d.x * s, my + d.y * s, Math.max(1.2, d.r * s * .7)); ctx.fill(); }
+  for (const o of W.props) if (o.kind === 'pad' && S.f['pad_' + o.id]) { circ(mx + o.x * s, my + o.y * s, 5); fs('#7ff5ff'); }
+  // fog: the map fills in as you explore (soft blobs over unseen cells)
+  ctx.fillStyle = '#e8dcc0'; const cs = SEEN * s;
+  for (let i = 0; i < W.seen.length; i++) if (!W.seen[i]) { const x = i % W.seenW, y = i / W.seenW | 0; circ(mx + (x + .5) * cs, my + (y + .5) * cs, cs * .85); ctx.fill(); }
   ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; rr(mx, my, mw, mh, 8); ctx.stroke();
-  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(t, mx + q.x * s, my + q.y * s, 13, '#fff', 'center'); }
-  const g = goal(); if (g.o) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
+  const seenAt = q => W.seen[(q.y / SEEN | 0) * W.seenW + (q.x / SEEN | 0)];
+  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(seenAt(q) ? t : '?', mx + q.x * s, my + q.y * s, 13, seenAt(q) ? '#fff' : '#bfa98a', 'center'); }
+  const g = goal(); if (g.o && (profile.assist || hintT > 0)) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
+  else if (g.o) { ctx.strokeStyle = 'rgba(214,69,69,.6)'; ctx.setLineDash([6, 5]); circ(mx + g.o.x * s + 18 * s * Math.sin(g.o.x), my + g.o.y * s + 18 * s * Math.cos(g.o.y), 260 * s); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = OL; }
   circ(mx + pl.x * s, my + pl.y * s, 6); fs('#ff5d5d');
-  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● next goal    (M or tap to close)', VW / 2, my + mh + 2);
+  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● launch pad    ◌ somewhere around here    (M or tap to close)', VW / 2, my + mh + 16);
 }
 
 // ===== src/engine/gadgets.js =====
@@ -704,6 +733,155 @@ SW.gadgets.hopboots = {
 };
 const ownedGadgets = () => (profile.gadgets || []).map(id => SW.gadgets[id]).filter(Boolean);
 const hasGadget = id => (profile.gadgets || []).includes(id);
+
+// ===== src/engine/things.js =====
+// =====================================================================
+//  Interactive object kinds. A planet lists objects in `props`, each
+//  { id, kind, name, pos, ...properties }. A kind is reusable behaviour:
+//    init(o)          once, after the world is built
+//    update(o, dt)    every frame while playing
+//    interact(o)      when the player presses E / taps it
+//    draw(o)          how it looks (or use o.art = an SW.art name)
+//    passive          true = never shows a prompt (e.g. tall grass)
+//    verb             the prompt word ("Push", "Search"...)
+//  Rule: a new kind must be used in at least three places.
+// =====================================================================
+SW.kinds = {};
+const kindOf = o => SW.kinds[o.kind];
+
+// ---- crate: push it by walking into it. Blocks drone searchlights. Can be reset (no dead ends).
+SW.kinds.crate = {
+  verb: 'Push', reach: 55,
+  init(o) { o.r = o.r || 22; o.hx = o.x; o.hy = o.y; o.col = { x: o.x, y: o.y, r: o.r, crate: o }; W.col.push(o.col); },
+  interact(o) {
+    say(SELF, [{ t: o.ex || 'A sturdy crate. I can push it by walking into it.', o: [
+      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: SELF, t: "I'm standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
+      { t: 'Leave it', f: () => null }] }]);
+  },
+  draw(o) {
+    const { x, y, r } = o; shadow(x, y + 2, r * 1.1);
+    rr(x - r, y - r * 1.6, r * 2, r * 1.6, 4); fs('#c98a4b');
+    ctx.beginPath(); ctx.moveTo(x - r + 4, y - r * 1.6 + 4); ctx.lineTo(x + r - 4, y - 4); ctx.moveTo(x + r - 4, y - r * 1.6 + 4); ctx.lineTo(x - r + 4, y - 4); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - r + 3, y - r * 1.6 + 3, r * 2 - 6, 4);
+  },
+};
+// Called from the player movement: walking into a crate pushes it.
+function pushCrates(dt) {
+  for (const o of W.props) {
+    if (o.kind !== 'crate') continue;
+    const dx = o.x - pl.x, dy = o.y - pl.y, d = Math.hypot(dx, dy);
+    if (d > o.r + 20 || (dx * pl.dx + dy * pl.dy) / (d || 1) < .6) continue;
+    const sp = 150 * dt, nx = o.x + pl.dx * sp, ny = o.y + pl.dy * sp;
+    if (nx < 60 || ny < 60 || nx > W.w - 60 || ny > W.h - 40) continue;
+    if (W.col.some(c => c !== o.col && c.r > 0 && dist(nx, ny, c.x, c.y) < c.r + o.r - 2)) continue;
+    if (inWater(nx, ny, o.r)) continue;
+    o.x = nx; o.y = ny; o.col.x = nx; o.col.y = ny; o.moved = true;
+    if (Math.random() < dt * 10) puff(o.x - pl.dx * o.r, o.y, '#e9d6a6', 1, 'dust', 30, 5);
+  }
+}
+
+// ---- plate: pressed by a crate, the player, or the companion sitting on it.
+SW.kinds.plate = {
+  verb: 'Sit, Nibbles!',
+  canInteract: () => W.companion && W.companion.mode === 'pal',
+  init(o) { o.r = 24; },
+  update(o) {
+    const c = W.companion;
+    o.down = dist(pl.x, pl.y, o.x, o.y) < o.r || W.props.some(k => k.kind === 'crate' && dist(k.x, k.y, o.x, o.y) < o.r + 6) || !!(c && c.sit === o && dist(c.x, c.y, o.x, o.y) < 14);
+    o.verb = c && c.sit === o ? `Come, ${c.name}!` : `Sit, ${c ? c.name : ''}!`;
+  },
+  interact(o) {
+    const c = W.companion; if (!c) return;
+    if (c.sit === o) { c.sit = null; floatText(`Come on, ${c.name}!`, '#fff'); }
+    else { c.sit = o; snd('squeak'); floatText(`${c.name}, sit!`, '#fff'); }
+  },
+  draw(o) {
+    const { x, y } = o; ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(x, y + 2, 28, 12); ctx.fill();
+    ell(x, y, 26, 11); fs('#8b90a8'); ell(x, y - (o.down ? 1 : 5), 18, 7); fs(o.down ? '#7dde7d' : '#ffd84d');
+  },
+};
+
+// ---- gate: closes the gap of a fence; opens (and stays open) when all its plates are pressed.
+SW.kinds.gate = {
+  verb: 'Look', reach: 70,
+  init(o) {
+    const f = W.fences.find(f => f.id === o.fence), p = gatePos(f);
+    o.x = p.x; o.y = p.y; o.f = f; o.cols = [];
+    for (let a = f.ga - f.gw; a <= f.ga + f.gw + 1e-6; a += f.gw / 3) { const c = { x: f.x + Math.cos(a) * f.r, y: f.y + Math.sin(a) * f.r, r: 16 }; o.cols.push(c); W.col.push(c); }
+  },
+  update(o) {
+    const key = 'open_' + o.id;
+    if (!S.f[key] && o.plates.every(id => (W.props.find(p => p.id === id) || {}).down)) { S.f[key] = true; snd('quest'); toast(o.opened || 'The gate swings open!'); burst(o.x, o.y - 40, '#ffd84d', 20); }
+    o.open = !!S.f[key]; for (const c of o.cols) c.r = o.open ? 0 : 16;
+  },
+  interact(o) { S.f['read_' + o.id] = true; say(SELF, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
+  draw(o) {
+    const f = o.f, a0 = f.ga - f.gw, a1 = f.ga + f.gw, p0 = { x: f.x + Math.cos(a0) * f.r, y: f.y + Math.sin(a0) * f.r }, p1 = { x: f.x + Math.cos(a1) * f.r, y: f.y + Math.sin(a1) * f.r };
+    for (const p of [p0, p1]) { shadow(p.x, p.y + 2, 14); rr(p.x - 9, p.y - 62, 18, 62, 5); fs('#a58c6a'); circ(p.x, p.y - 66, 9); fs('#ffd84d'); }
+    if (!o.open) { ctx.lineWidth = 5; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.lineWidth = 3; ctx.strokeStyle = '#7a9a55'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.strokeStyle = OL; }
+  },
+};
+function gatePos(f) { return { x: f.x + Math.cos(f.ga) * f.r, y: f.y + Math.sin(f.ga) * f.r }; }
+
+// ---- search: rummage once for loot ({ gives: { item: n } }). Uses o.art for its look.
+SW.kinds.search = {
+  verb: 'Search', reach: 60,
+  interact(o) {
+    const key = 'got_' + o.id;
+    if (S.f[key]) return say(SELF, [o.empty || 'Nothing else in there.']);
+    S.f[key] = true; snd('pick'); burst(o.x, o.y - 20, '#ffd84d', 12);
+    for (const [k, n] of Object.entries(o.gives)) game.give(k, n);
+    if (o.found) say(SELF, [o.found]);
+  },
+  draw(o) { SW.art[o.art].draw({ ...o, r: o.r || 24, n: S.f['got_' + o.id] ? 0 : 1 }); if (!S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 160) sparkle(o.x + 14, o.y - (o.r || 24) * 1.6); },
+};
+
+// ---- sign / landmark: examine it for a short line or a clue (text in talk[id] or o.text).
+SW.kinds.sign = { verb: 'Examine', reach: 75, draw(o) { SW.art[o.art].draw({ ...o, r: o.r || 30 }); } };
+
+// ---- cover: tall grass. Drones can't see you inside it.
+SW.kinds.cover = {
+  passive: true,
+  init(o) { o.r = o.r || 34; },
+  draw(o) {
+    const { x, y, r } = o; ctx.lineWidth = 3;
+    for (let i = -3; i <= 3; i++) { const bx = x + i * r / 3.5, h = r * (1.4 + (i % 2) * .3), sw = Math.sin(T * 2 + i + x) * 5 + (dist(pl.x, pl.y, bx, y) < 30 ? (pl.x < bx ? 8 : -8) : 0);
+      ctx.beginPath(); ctx.moveTo(bx - 6, y); ctx.quadraticCurveTo(bx - 2, y - h * .6, bx + sw, y - h); ctx.quadraticCurveTo(bx + 2, y - h * .5, bx + 6, y); ctx.closePath(); fs(i % 2 ? '#5cb85c' : '#6fcf6a'); }
+  },
+};
+const inCover = (x, y) => W.props.some(o => o.kind === 'cover' && dist(x, y, o.x, o.y) < o.r);
+// Is the straight line a->b blocked by a crate?
+function sightBlocked(ax, ay, bx, by) {
+  for (const o of W.props) {
+    if (o.kind !== 'crate') continue;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1, t = clamp(((o.x - ax) * dx + (o.y - ay) * dy) / l2, 0, 1);
+    if (dist(ax + dx * t, ay + dy * t, o.x, o.y) < o.r) return true;
+  }
+  return false;
+}
+
+// ---- pad: a launch pad. Found by walking near it; then hop between found pads (fast travel).
+SW.kinds.pad = {
+  verb: 'Travel', reach: 60,
+  update(o) { if (!S.f['pad_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 130) { S.f['pad_' + o.id] = true; snd('quest'); toast(`Launch pad found: ${o.name.replace('Launch pad: ', '')}`); } },
+  interact(o) {
+    const found = W.props.filter(p => p.kind === 'pad' && p !== o && S.f['pad_' + p.id]);
+    if (!found.length) return say(SELF, ['A little launch pad! If I find more of these, I can bounce between them.']);
+    say(SELF, [{ t: 'Where to?', o: [...found.map(p => ({ t: p.name.replace('Launch pad: ', ''), f: () => { travel(p); return null; } })), { t: 'Stay here', f: () => null }] }]);
+  },
+  draw(o) {
+    const { x, y } = o, on = S.f['pad_' + o.id];
+    ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(x, y + 3, 38, 15); ctx.fill();
+    ell(x, y, 36, 14); fs('#8b90a8'); ell(x, y - 3, 26, 9); fs(on ? '#7ff5ff' : '#c7cbd6');
+    if (on) { const k = (T * 1.2) % 1; ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#7ff5ff'; ell(x, y - 3 - k * 40, 26 - k * 8, 9 - k * 3); ctx.stroke(); ctx.globalAlpha = 1; ctx.strokeStyle = OL; }
+  },
+};
+function travel(p) {
+  snd('hop'); puff(pl.x, pl.y, '#7ff5ff', 14, 'dust', 90, 9);
+  pl.x = p.x; pl.y = p.y + 45; cam.x = pl.x; cam.y = pl.y;
+  if (W.companion && (W.companion.mode === 'pal' || W.companion.mode === 'follow')) { W.companion.x = pl.x - 40; W.companion.y = pl.y + 10; W.companion.sit = null; }
+  puff(pl.x, pl.y, '#7ff5ff', 14, 'dust', 90, 9); snd('land');
+}
 
 // ===== src/planets/01-verdalis.js =====
 // =====================================================================
@@ -767,7 +945,24 @@ SW.art.beacon = { draw(o) { // o.on set by state()
   if (on) { ctx.strokeStyle = 'rgba(255,93,93,.6)'; for (let i = 0; i < 3; i++) { const k = (T * .8 + i / 3) % 1; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(x, y - 170 - k * 120, 20 + k * 60, 6 + k * 18, 0, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; ctx.strokeStyle = OL; }
   ctx.fillStyle = '#ffd84d'; font(16); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', x, y - 12);
 } };
-SW.art.crater = { k: 0, draw() {} }; // painted by paintGround below
+SW.art.totem = { draw(d) { // the Blib village totem (landmark)
+  const { x, y } = d; shadow(x, y + 2, 26);
+  for (let i = 0; i < 3; i++) { const cy = y - 22 - i * 34, c = ['#7fc6ff', '#ffb347', '#9be15d'][i]; ell(x, cy, 20, 18); fs(c); ell(x, cy - 3, 7, 7); fs('#fff'); ctx.fillStyle = OL; circ(x, cy - 3, 3); ctx.fill(); }
+  ctx.beginPath(); ctx.moveTo(x - 6, y - 118); ctx.quadraticCurveTo(x - 14, y - 136, x - 18, y - 142); ctx.moveTo(x + 6, y - 118); ctx.quadraticCurveTo(x + 14, y - 136, x + 18, y - 142); ctx.stroke(); circ(x - 18, y - 144, 5); fs('#fff59d'); circ(x + 18, y - 144, 5); fs('#fff59d');
+} };
+SW.art.satellite = { draw(d) { // an old wreck: an earlier victim of Krax's beacon (landmark)
+  const { x, y } = d; shadow(x, y + 4, 50); ctx.fillStyle = '#b98f5e'; ell(x, y + 2, 46, 14); ctx.fill();
+  ctx.save(); ctx.translate(x, y - 20); ctx.rotate(-.4);
+  rr(-60, -8, 40, 22, 3); fs('#5ec8ff'); rr(20, -8, 40, 22, 3); fs('#5ec8ff'); ctx.beginPath(); ctx.moveTo(-40, -8); ctx.lineTo(-40, 14); ctx.moveTo(40, -8); ctx.lineTo(40, 14); ctx.stroke();
+  rr(-20, -18, 40, 40, 8); fs('#c7cbd6'); circ(0, -26, 12); fs('#e8e8f0'); ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(10, -44); ctx.stroke(); circ(10, -46, 3); fs('#ff5d5d');
+  ctx.restore(); if (Math.random() < .02) burst(x + R(-30, 30), y - 30, '#ffd84d', 3, 80);
+} };
+SW.art.bigcrystal = { draw(d) { // a giant crystal you can see from far away (landmark)
+  const { x, y } = d; shadow(x, y + 4, 60); const g = .5 + Math.sin(T * 1.5) * .5;
+  ctx.globalAlpha = .18 + g * .12; ctx.fillStyle = '#ff9ae6'; circ(x, y - 120, 90); ctx.fill(); ctx.globalAlpha = 1;
+  shard(x - 34, y, 18, 110, -.3, '#b79cff'); shard(x + 34, y, 16, 100, .3, '#7de3f4'); shard(x, y + 4, 30, 230, 0, '#f59ad8');
+  ctx.fillStyle = '#fff'; star(x - 6, y - 200, 6 + g * 6);
+} };
 
 // Blib accessories (used by look.acc)
 SW.acc.elder = {
@@ -810,7 +1005,7 @@ SW.looks.junkking = (k, x, y, sc = 1) => {
 
 // ---------------------------------------------------------------- the planet
 { // block scope keeps this planet's constants private
-const FUEL = 50;
+const FUEL = 60;
 SW.planet({
   id: 'verdalis', name: 'Verdalis', title: 'The Shipwreck of Verdalis',
   seed: 7, size: { w: 3000, h: 2200 },
@@ -820,7 +1015,7 @@ SW.planet({
   points: {
     crash: { x: 520, y: 1650 }, village: { x: 1550, y: 1000 }, lake: { x: 760, y: 640 }, forest: { x: 2480, y: 560 },
     crystal: { x: 2300, y: 1620 }, nibSpot: { x: 2780, y: 330 }, grob: { x: 1050, y: 800 }, shore: { x: 1020, y: 830 },
-    camp: { x: 2620, y: 1820 },
+    camp: { x: 2620, y: 1820 }, grove: { x: 2480, y: 560 }, groveGate: { x: 2299, y: 646 }, garden: { x: 1300, y: 470 },
   },
   base: { ground: '#9bd56b', ground2: '#a6db74', outside: '#3f8f5c', tuft: '#6fb04f', flowers: .3,
     scatter: [['tree', .3, 28, 40], ['rock', .1, 12, 24], ['mush', .03, 16, 22]], border: 'tree' },
@@ -830,19 +1025,21 @@ SW.planet({
     { id: 'crystal', at: 'crystal', r: 580, ground: '#e7cdf0', edge: '#d6b2e4', spread: 420, blobs: 16, tuft: '#c9a2d8', flowers: .15, border: 'spire',
       scatter: [['spire', .4, 20, 34], ['rock', .22, 14, 26]] },
   ],
-  paths: [['crash', 'village', -120], ['village', 'shore', 60], ['village', 'forest', -80], ['village', 'crystal', 90]],
+  paths: [['crash', 'village', -120], ['village', 'shore', 60], ['village', 'groveGate', -80], ['village', 'crystal', 90]],
   plazas: [{ at: 'village', r: 165 }],
   water: [{ at: 'lake', blobs: [[0, 0, 200], [170, -30, 150], [-170, 50, 140], [70, 130, 120], [-60, -130, 130], [-230, -80, 100]], pads: [[-140, -80], [120, 60], [-60, 120], [-200, 50]] }],
   chasms: [{ id: 'gorge', at: 'camp', r: 290, floor: '#cdbb9a', entry: 'crystal' }],
-  clear: [['crash', 330], ['village', 300], ['grob', 130], ['nibSpot', 90]],
+  clear: [['crash', 330], ['village', 300], ['grob', 130], ['nibSpot', 90], ['grove', 360], ['garden', 220], [{ x: 1150, y: 300 }, 110], [{ x: 2130, y: 1880 }, 110]],
+  // fenced areas; each gap is closed by a 'gate' prop (below)
+  fences: [{ id: 'grove', at: 'grove', r: 150, gate: 'village' }, { id: 'vault', at: { at: 'camp', dx: 150, dy: 40 }, r: 62, gate: 'camp', gap: 60 }, { id: 'garden', at: 'garden', r: 85, gate: 'grob' }],
   decor: [
     { type: 'hut', at: 'village', ring: { r: 250, angles: [70, 108, 236, 266, 298] }, r: 55 },
     { type: 'stall', pos: { x: 1720, y: 1030 }, r: 50 },
     { type: 'tent', pos: { at: 'camp', dx: -30, dy: 222 }, r: 50 },
     ...[[.6, 225], [-1.2, 230], [2.65, 225], [-.3, 230], [4.6, 225]].map(([a, r]) => ({ type: 'junk', pos: { at: 'camp', r, a }, r: [22, 30] })),
   ],
-  ambient: [{ type: 'fireflies', at: 'forest', n: 30, spread: 500 }],
-  mapLabels: [['Crash site', { at: 'crash', dy: 90 }], ['Blib village', { at: 'village', dy: 180 }], ['Lake', 'lake'], ['Mushroom forest', 'forest'], ['Crystal fields', 'crystal'], ["Krax's camp", 'camp']],
+  ambient: [{ type: 'fireflies', at: 'forest', n: 30, spread: 500 }, { type: 'butterflies', at: 'village', n: 8, spread: 380 }, { type: 'butterflies', at: 'crash', n: 5, spread: 300 }],
+  mapLabels: [['Berry grove', { at: 'grove', dy: -170 }], ['Crash site', { at: 'crash', dy: 90 }], ['Blib village', { at: 'village', dy: 180 }], ['Lake', 'lake'], ['Mushroom forest', 'forest'], ['Crystal fields', 'crystal'], ["Krax's camp", 'camp']],
   paintGround(vis) { // the crash crater and the scorch trail
     const c = at('crash'); if (!vis({ x: c.x, y: c.y, r: 500 })) return;
     ctx.fillStyle = '#c29c68'; ell(c.x + 20, c.y + 5, 150, 60); ctx.fill();
@@ -867,7 +1064,9 @@ SW.planet({
   pickups: [
     { id: 'scrap', look: 'plate', item: 'scrap', n: 3, near: 'crash', rad: 300, min: 170, label: s => `Hull plate ${s.inv.scrap}/3`,
       onPick: (s, g) => { if (s.inv.scrap === 3) g.toast('All hull plates found!'); } },
-    { id: 'bush', look: 'berrybush', item: 'berry', n: 8, near: 'forest', rad: 480, min: 60, stays: true, c: '#7ff5ff' },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 4, near: 'grove', rad: 95, stays: true, c: '#7ff5ff' },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 4, near: 'forest', rad: 520, min: 380, stays: true, c: '#7ff5ff' },
+    { id: 'glim', look: 'glim', item: 'glims', n: 30, alongPaths: true, c: '#ffd84d', label: () => '+1 ✦' },
     { id: 'crystal', look: 'gem', item: 'crystal', n: 7, near: 'crystal', rad: 420, min: 40, c: '#ff7ad9' },
     { id: 'claw', look: 'claw', item: 'claw', n: 1, near: 'crash', rad: 260, min: 150, c: '#ff5d5d', label: () => 'A magnet claw?!',
       onPick: (s, g) => { s.f.claw = true; g.say(g.self, ["Wait. This isn't from my ship. It's a giant magnet claw, stamped with a big K.", 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); } },
@@ -914,6 +1113,41 @@ SW.planet({
     { id: 'sw_b', kind: 'switch', group: 'beacon', k: 'b', c: '#5ec8ff', name: 'Blue switch', pos: { at: 'camp', dx: 0, dy: 58 } },
     { id: 'sw_y', kind: 'switch', group: 'beacon', k: 'y', c: '#ffd84d', name: 'Yellow switch', pos: { at: 'camp', dx: 52, dy: 34 } },
     { id: 'stash', kind: 'chest', name: "Krax's stash", pos: { at: 'camp', dx: 78, dy: -40 }, opens: s => !!s.f.beaconOff, gives: 'chip' },
+    // berry grove: push the crate onto the plate
+    { id: 'g_grove', kind: 'gate', fence: 'grove', name: 'Old Blib gate', plates: ['p_grove'], opened: 'The old Blib gate creaks open!', ex: "An old Blib gate, stuck shut. There's a stone plate on the ground nearby... something heavy might open it." },
+    { id: 'p_grove', kind: 'plate', name: 'Stone plate', pos: { x: 2290, y: 745 } },
+    { id: 'c_grove', kind: 'crate', name: 'Crate', pos: { x: 2175, y: 600 } },
+    // Krax's vault (optional): a crate on one plate, Nibbles on the other
+    { id: 'g_vault', kind: 'gate', fence: 'vault', name: "Krax's vault", plates: ['p_v1', 'p_v2'], opened: "Krax's vault is open!", ex: 'Krax\'s vault. Two plates, two heavy things. A crate... and something fluffy?' },
+    { id: 'p_v1', kind: 'plate', name: 'Vault plate', pos: { at: 'camp', dx: 40, dy: 150 } },
+    { id: 'p_v2', kind: 'plate', name: 'Vault plate', pos: { at: 'camp', dx: 150, dy: 150 } },
+    { id: 'c_vault', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: -50, dy: 120 } },
+    { id: 'hoard', kind: 'search', art: 'junk', name: "Krax's hoard", pos: { at: 'camp', dx: 160, dy: 50 }, gives: { glims: 20, crystal: 2 }, found: 'Twenty glims and two crystals, all stolen from crashed ships. Finders keepers, Krax.' },
+    // camp cover: crates block searchlights, tall grass hides you
+    { id: 'c_cov1', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: -120, dy: -40 } },
+    { id: 'c_cov2', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: 10, dy: -135 } },
+    { id: 'grass1', kind: 'cover', pos: { at: 'camp', dx: -150, dy: 60 } },
+    { id: 'grass2', kind: 'cover', pos: { at: 'camp', dx: -70, dy: -150 } },
+    { id: 'grass3', kind: 'cover', pos: { at: 'camp', dx: 135, dy: -95 } },
+    // Grob's old garden (optional): Nibbles sits on the plate
+    { id: 'g_garden', kind: 'gate', fence: 'garden', name: "Grob's garden gate", plates: ['p_garden'], opened: "Grob's garden is open!", ex: "Grob's old garden. The gate plate is small... about Nibbles-sized." },
+    { id: 'p_garden', kind: 'plate', name: 'Garden plate', pos: { x: 1175, y: 610 } },
+    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want me to have them. Probably." },
+    // things to rummage through
+    { id: 'log1', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 1150, y: 1360 }, gives: { glims: 6 }, found: 'Six glims! Somebody hid their savings in a log.' },
+    { id: 'log2', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 700, y: 1150 }, gives: { glims: 3, crystal: 1 } },
+    { id: 'junk1', kind: 'search', art: 'junk', name: 'Junk pile', pos: { at: 'camp', dx: -215, dy: 95 }, gives: { glims: 6 } },
+    { id: 'junk2', kind: 'search', art: 'junk', name: 'Ship debris', pos: { x: 300, y: 1830 }, gives: { glims: 5 }, found: 'Bits of my snack cabinet... and five glims of space change.' },
+    // landmarks you can see from afar and examine
+    { id: 'totem', kind: 'sign', art: 'totem', name: 'Blib totem', pos: { x: 1320, y: 860 }, solid: 18 },
+    { id: 'satellite', kind: 'sign', art: 'satellite', name: 'Old wreck', pos: { x: 1150, y: 300 }, solid: 34 },
+    { id: 'bigcrystal', kind: 'sign', art: 'bigcrystal', name: 'Giant crystal', pos: { x: 2130, y: 1880 }, solid: 30 },
+    // launch pads: fast travel once found
+    { id: 'pad_crash', kind: 'pad', name: 'Launch pad: Crash site', pos: { at: 'crash', dx: 170, dy: 130 } },
+    { id: 'pad_village', kind: 'pad', name: 'Launch pad: Village', pos: { at: 'village', dx: 0, dy: 125 } },
+    { id: 'pad_lake', kind: 'pad', name: 'Launch pad: Lake', pos: { x: 1130, y: 900 } },
+    { id: 'pad_forest', kind: 'pad', name: 'Launch pad: Forest', pos: { x: 2150, y: 760 } },
+    { id: 'pad_crystal', kind: 'pad', name: 'Launch pad: Crystal fields', pos: { at: 'crystal', dx: -70, dy: 70 } },
   ],
   puzzles: {
     beacon: { code: 'ypb', solved: s => !!s.f.beaconOff,
@@ -945,6 +1179,7 @@ SW.planet({
     if (!s.f.claw) return { t: 'Something else is glinting near the crash...', o: g.nearest('claw') };
     if (!s.f.metMoru) return { t: 'Look for locals: follow the path to the village', o: npc('moru') };
     if (!s.f.pip) return { t: 'Ask Pip about the Thruster Coil', o: npc('pip') };
+    if (s.f.pip === 1 && s.inv.berry < 5 && !s.f.open_g_grove && !g.nearest('bush', b => !g.prop('g_grove') || Math.hypot(b.x - 2480, b.y - 560) > 200)) return { t: "Open the old Blib gate to the berry grove (something heavy on its plate?)", o: g.prop('p_grove') };
     if (s.f.pip === 1 && s.inv.berry < 5) return { t: `Pick glowberries in the mushroom forest (${s.inv.berry}/5)`, o: g.nearest('bush') };
     if (s.f.pip === 1) return { t: 'Bring the glowberries to Pip', o: npc('pip') };
     if (!s.f.grob) return { t: 'Ask Grob at the lake about the Nav Chip', o: npc('grob') };
@@ -969,6 +1204,8 @@ SW.planet({
     s.f.pip && [s.f.pip === 2 ? "Pip's glowberries" : `Pip's glowberries ${Math.min(5, s.inv.berry)}/5`, s.f.pip === 2],
     s.f.grob && [s.f.grob === 2 ? 'Nibbles found (now your pal!)' : 'Find Nibbles', s.f.grob === 2],
     s.f.read_note && !s.f.beaconOff && ['Note: not blue first; pink right after yellow', false],
+    s.f.read_g_vault && ["Optional: open Krax's vault", !!s.f.open_g_vault],
+    s.f.grob === 2 && ["Optional: Grob's old garden", !!s.f.open_g_garden],
   ],
   talk: {
     moru(s, g) {
@@ -988,7 +1225,8 @@ SW.planet({
     pip(s, g) {
       if (!s.f.pip) return [
         "Oh! Hello, bubble-head! I'm Pip. I grow the tastiest glowberries on Verdalis... well, I did.",
-        'Wild glowberries grow in the mushroom forest up north-east, but my legs are too short for the big mushrooms.',
+        'Glowberries grow in the mushroom forest up north-east, and the best ones in the old Blib grove. Its gate is stuck, though.',
+      'Blib gates open when something heavy sits on their stone plate. I am not heavy. I tried.',
         { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
           { t: "Deal! I'll get them.", f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
           { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
@@ -1010,14 +1248,18 @@ SW.planet({
         { t: "Here are the Hop-Boots. Press SPACE (or HOP) near the gorge and you'll bounce right over.", f: () => { s.f.grob = 2; s.f.boots = true; g.setCompanion('pal'); g.grantGadget('hopboots'); g.rep(1, 'found Nibbles'); } },
         "Krax's drones zap anyone caught in their lights. Watch where they look and slip past behind them.",
         "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
+        "If he likes you, ask him to SIT on a stone plate. He used to open my old garden gate that way. Lost my tackle box in there.",
         { w: g.self, t: "Nibbles joined you! He'll dig up treasure when you walk near it." }];
       return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
     },
     zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful."); return g.shop(n, hi); },
     tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
-    bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!"])],
+    bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!", "Krax hides behind crates when he plays hide and seek with his drones. He always wins.", 'Launch pads hop you between places! The old Blibs built them. We forgot how. Oops.'])],
     krax: (s, g) => g.rival.mode === 'sleep' ? [{ w: g.self, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }]
       : [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])],
+    totem: () => ['The Blib totem. Three Blibs stacked up: the forest one points north-east, the crystal one south-east, the lake one north-west.', 'Somebody has carved "KRAX GO HOME" on the back.'],
+    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as my ship. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
+    bigcrystal: s => ['A giant crystal, humming softly. You can see it from half the planet.', s.f.beaconOff ? 'It hums a happy tune now that the beacon is off.' : 'Its hum wobbles in time with a red light blinking further south-east.'],
     note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }],
     beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.'],
     stash: (s, g) => [s.f.beaconOff ? (s.inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.'],
@@ -1037,7 +1279,7 @@ const G = { state: 'title', P: null };
 let T = 0, ST = 0, LT = 0, ET = 0, shake = 0, isTouch = false;
 let S = null;            // progress on the current planet (saved per planet)
 let profile = null;      // carries over between planets: gadgets, reputation, finished planets
-let moveT = null, pend = null, near = null;
+let moveT = null, pend = null, near = null, hintT = 0, hintCD = 0, idleT = 0;
 const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true, dx: 1, dy: 0, z: 0, inv: 0, hop: null };
 const cam = { x: 0, y: 0 };
 const parts = [], floats = [];
@@ -1056,6 +1298,7 @@ function savePlanet() {
   store.set(planetKey(W.P.id), { S, px: pl.x, py: pl.y,
     items: W.items.map(i => (i.taken ? 1 : 0) + (i.n > 0 ? 0 : 2)), digs: W.digs.map(d => d.st === 1 ? 0 : d.st),
     comp: W.companion && { mode: W.companion.mode, x: W.companion.x, y: W.companion.y },
+    crates: W.props.filter(o => o.kind === 'crate').map(o => [Math.round(o.x), Math.round(o.y)]), seen: Array.from(W.seen).join(''),
     rival: W.rival && (W.rival.mode === 'chase' ? 'home' : W.rival.mode) });
 }
 function loadPlanet(P) {
@@ -1064,6 +1307,8 @@ function loadPlanet(P) {
   W.items.forEach((it, k) => { const v = s.items[k] || 0; it.taken = !!(v & 1); it.n = v & 2 ? 0 : 1; });
   W.digs.forEach((d, k) => d.st = s.digs[k] || 0);
   if (W.companion && s.comp) Object.assign(W.companion, s.comp);
+  if (s.crates) W.props.filter(o => o.kind === 'crate').forEach((o, k) => { if (s.crates[k]) { [o.x, o.y] = s.crates[k]; o.col.x = o.x; o.col.y = o.y; } });
+  if (s.seen) for (let i = 0; i < W.seen.length; i++) W.seen[i] = s.seen.charCodeAt(i) === 49 ? 1 : 0;
   if (W.rival && s.rival) { W.rival.mode = s.rival; if (s.rival === 'home' || s.rival === 'retreat') { W.rival.mode = 'home'; W.rival.x = W.rival.hx; W.rival.y = W.rival.hy; } }
   return true;
 }
@@ -1166,7 +1411,7 @@ function onKey(k) {
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) {
     const p = page();
-    if (p.o && /^[1-4]$/.test(k)) return dlgChoose(+k - 1);
+    if (p.o && /^[1-6]$/.test(k)) return dlgChoose(+k - 1);
     if (p.o && (k === 'arrowup' || k === 'w')) dlg.sel = (dlg.sel + p.o.length - 1) % p.o.length;
     if (p.o && (k === 'arrowdown' || k === 's')) dlg.sel = (dlg.sel + 1) % p.o.length;
     if (k === 'e' || k === ' ' || k === 'enter') dlgAdvance();
@@ -1179,6 +1424,8 @@ function onKey(k) {
   if ((k === 'e' || k === ' ' || k === 'enter') && near) interact(near);
   if (k === 'm' || k === 'tab') showMap = !showMap;
   if (k === 'q') logOpen = !logOpen;
+  if (k === 'h') askHint();
+  if (k === 'g') toggleAssist();
   if (k === 'escape') showMap = false;
 }
 cv.addEventListener('pointerdown', e => {
@@ -1199,10 +1446,24 @@ cv.addEventListener('pointerdown', e => {
 function endContinue() { const i = planetIndex(); if (SW.planets[i + 1]) startPlanet(SW.planets[i + 1], true); else toTitle(); }
 
 // ---------------------------------------------------------------- interaction
-function interactables() { const L = [...W.npcs, ...W.props, W.ship]; if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L; }
+function interactables() {
+  const L = [...W.npcs, ...W.props.filter(o => { const k = kindOf(o); return !(k && (k.passive || (k.canInteract && !k.canInteract(o)))); }), W.ship];
+  if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L;
+}
+const VERBS = { npc: 'Talk', rival: 'Talk', ship: 'Check', note: 'Read', switch: 'Press', chest: 'Open' };
+const verbOf = o => o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 'Examine';
+// Optional help: a hint ping (cooldown) shows the way for a few seconds; "assist" keeps the arrow on.
+function askHint() {
+  if (hintCD > 0) { floatText(`Antenna recharging... ${Math.ceil(hintCD)}s`, '#bfe3ff'); return; }
+  hintT = 7; hintCD = 20; snd('blip'); tone(880, .3, 'sine', .1, 1320);
+  const g = goal(); floatText(g.dir || 'Ping! Follow the arrow.', '#7ff5ff');
+  if (W.companion && W.companion.mode === 'pal') W.companion.lead = 3;
+}
+function toggleAssist() { profile.assist = !profile.assist; saveProfile(); toast(profile.assist ? 'Assist: arrow always on' : 'Assist off: explore! (H for a hint)'); }
 function interact(o) {
   const P = W.P;
   if (o.kind === 'ship') return say(SELF, shipTalk());
+  if (kindOf(o) && kindOf(o).interact) return kindOf(o).interact(o);
   if (o.kind === 'switch') return pressSwitch(o);
   if (o.kind === 'npc' && o.shop && !P.talk[o.id]) return say(o, shop(o, o.shop.hello || 'Welcome!'));
   if (o.kind === 'note') S.f['read_' + o.id] = true;
@@ -1266,7 +1527,7 @@ function updateIntro(dt) {
   if (ST > 3.6 && !dlg && !S.f.introDone) {
     S.f.introDone = true;
     const L = W.P.intro.lines.map(t => ({ t }));
-    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (or tap where to go). Press E near someone to talk. M opens the map.', f: () => { G.state = 'play'; } });
+    L.push({ t: W.P.intro.hint || 'Hint: walk with WASD or the arrows (Shift runs), or tap where to go. E talks and uses things. Stuck? H pings a hint, M opens the map.', f: () => { G.state = 'play'; } });
     say(SELF, L);
   }
   camFollow(dt, sp.x + 60, sp.y - 60, 3);
@@ -1274,7 +1535,10 @@ function updateIntro(dt) {
 function stepToward(o, tx, ty, sp, dt) { const dx = tx - o.x, dy = ty - o.y, d = Math.hypot(dx, dy); if (d < 4) return true; const s = Math.min(d, sp * dt); o.x += dx / d * s; o.y += dy / d * s; if (Math.abs(dx) > 2) o.face = dx > 0 ? 1 : -1; return false; }
 function updatePlay(dt) {
   const P = W.P;
-  S.t += dt; pl.inv = Math.max(0, pl.inv - dt);
+  S.t += dt; pl.inv = Math.max(0, pl.inv - dt); hintT = Math.max(0, hintT - dt); hintCD = Math.max(0, hintCD - dt);
+  for (const o of W.props) { const k = kindOf(o); if (k && k.update) k.update(o, dt); }
+  // map fog: reveal around the player
+  { const cx = pl.x / SEEN | 0, cy = pl.y / SEEN | 0; for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 4; x <= cx + 4; x++) if (x >= 0 && y >= 0 && x < W.seenW && y * W.seenW + x < W.seen.length && (x - cx) ** 2 + (y - cy) ** 2 < 14) W.seen[y * W.seenW + x] = 1; }
   const c = chapterNow(); if (c !== S.ch) { S.ch = c; chapT = 3.5; snd('quest'); }
   // ---- player movement
   let ix = 0, iy = 0;
@@ -1289,13 +1553,15 @@ function updatePlay(dt) {
     }
   }
   const l = Math.hypot(ix, iy);
-  pl.moving = l > 0 && !pl.hop;
+  pl.moving = l > 0 && !pl.hop; idleT = pl.moving || dlg ? 0 : idleT + dt;
   if (pl.hop) SW.gadgets.hopboots.update(dt);
   else if (l) {
     const ox = pl.x, oy = pl.y; pl.dx = ix / l; pl.dy = iy / l;
-    pl.x += pl.dx * 240 * dt; pl.y += pl.dy * 240 * dt; collide(pl, 16);
+    const run = keys.shift || (moveT && Math.hypot(moveT.x - pl.x, moveT.y - pl.y) > 380), sp = run ? 340 : 240; pl.running = run;
+    pushCrates(dt);
+    pl.x += pl.dx * sp * dt; pl.y += pl.dy * sp * dt; collide(pl, 16);
     if (Math.abs(ix) > .2) pl.face = ix > 0 ? 1 : -1;
-    pl.walk += dt * 11;
+    pl.walk += dt * (run ? 15 : 11);
     if (moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) { for (const gd of ownedGadgets()) gd.onBlocked && gd.onBlocked(); moveT = null; }
     if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: '#e9d6a6', type: 'dust', g: 0 });
   }
@@ -1330,10 +1596,14 @@ function updateCompanion(dt) {
   if (c.mode === 'lost' && dn < 55 && c.squeak < 0) { c.squeak = 2; W.P.companion.onTouch(S, game, c); }
   let tx = null, ty = null, sp = 280;
   if ((c.mode === 'follow' || c.mode === 'pal') && dn > 60) { tx = pl.x - pl.face * 40; ty = pl.y + 10; }
+  // when you stand around for a while, the companion runs a little way toward the goal
+  if (c.mode === 'pal' && idleT > 9 && !c.sit) { c.lead = 3; idleT = -6; }
+  if (c.lead > 0) { c.lead -= dt; const g = goal(); if (g.o) { const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy) || 1, k = Math.min(200, d); tx = pl.x + dx / d * k; ty = pl.y + dy / d * k; if (!c.said) { c.said = 1; floatText(c.leadText || 'This way!', c.look.col, c.x, c.y - 45); snd('squeak'); } } } else c.said = 0;
   if (c.mode === 'home') { const h = at(c.home); tx = h.x; ty = h.y; }
   if (c.mode === 'pal') {
-    if (dn > 500 || (pl.hop && insideChasm(pl.x, pl.y) !== insideChasm(c.x, c.y))) { c.x = pl.x - pl.face * 40; c.y = pl.y + 10; }
-    if (c.digs) {
+    if (c.sit) { tx = c.sit.x; ty = c.sit.y; sp = 220; }
+    else if (dn > 500 || (pl.hop && insideChasm(pl.x, pl.y) !== insideChasm(c.x, c.y))) { c.x = pl.x - pl.face * 40; c.y = pl.y + 10; }
+    if (c.digs && !c.sit && !(c.lead > 0)) {
       const spot = W.digs.find(d => d.st === 0 && dist(d.x, d.y, c.x, c.y) < 200 && dist(d.x, d.y, pl.x, pl.y) < 260) || W.digs.find(d => d.st === 1);
       if (spot) {
         if (spot.st === 0) { spot.st = 1; spot.t = 0; snd('squeak'); floatText(c.sniff || 'Sniff sniff!', c.look.col, c.x, c.y - 45); }
@@ -1355,7 +1625,7 @@ function updatePatrols(dt) {
     const sg = Math.sign(d.speed); d.dx = -Math.sin(d.a) * sg; d.dy = Math.cos(d.a) * sg;
     if (!dlg && !pl.inv && !pl.hop) {
       const px = pl.x - d.x, py = pl.y - d.y, pd = Math.hypot(px, py);
-      if (pd < d.cone && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(d.spread)) {
+      if (pd < d.cone && (px * d.dx + py * d.dy) / (pd || 1) > Math.cos(d.spread) && !inCover(pl.x, pl.y) && !sightBlocked(d.x, d.y, pl.x, pl.y)) {
         d.alarm = .6; snd('zap'); shake = 14; burst(pl.x, pl.y - 30, '#ffd84d', 24, 240);
         const o = at(P.patrolToss); pl.x = o.x; pl.y = o.y; pl.hop = null; pl.inv = 1.5; moveT = pend = null;
         toast(P.spottedText || 'ZAP! You got caught!'); P.onSpotted && P.onSpotted(S, game);
@@ -1432,7 +1702,7 @@ function drawEntity(o) {
     case 'dig': return SW.art.dig.draw(o);
     case 'pickup': return SW.art[o.look].draw(o);
     case 'decor': return SW.art[o.type].draw(o);
-    default: return SW.art[o.art || o.kind].draw(o); // props
+    default: return kindOf(o) && kindOf(o).draw ? kindOf(o).draw(o) : SW.art[o.art || o.kind].draw(o); // props
   }
 }
 function drawWorld() {
@@ -1467,6 +1737,17 @@ function drawWorld() {
   L.push(W.ship);
   L.sort((a, b) => a.y - b.y);
   for (const o of L) { ctx.strokeStyle = OL; ctx.lineWidth = 3; drawEntity(o); }
+  // ambient: butterflies flutter around and flee from you
+  for (const amb of P.ambient || []) {
+    if (amb.type !== 'butterflies') continue;
+    if (!amb.list) { const c = at(amb.at); amb.list = Array.from({ length: amb.n }, (_, i) => ({ x: c.x + Math.sin(i * 9.1) * amb.spread, y: c.y + Math.cos(i * 5.3) * amb.spread * .7, vx: 0, vy: 0, c: pick(['#ffb3d1', '#fff2a8', '#c9b6ff', '#7ff5ff']), p: i })); }
+    for (const b of amb.list) {
+      const d = dist(b.x, b.y, pl.x, pl.y); if (d < 110) { b.vx += (b.x - pl.x) / d * 30; b.vy += (b.y - pl.y) / d * 30; }
+      b.vx = (b.vx + Math.sin(T * 2 + b.p) * 4) * .95; b.vy = (b.vy + Math.cos(T * 1.7 + b.p * 2) * 4) * .95; b.x = clamp(b.x + b.vx * .016, 60, W.w - 60); b.y = clamp(b.y + b.vy * .016, 60, W.h - 60);
+      if (!inV(b.x, b.y)) continue; const f = Math.abs(Math.sin(T * 14 + b.p)) * 7 + 2, h = 26 + Math.sin(T * 3 + b.p) * 6;
+      ctx.fillStyle = 'rgba(35,25,60,.15)'; ell(b.x, b.y, 5, 2); ctx.fill(); ctx.lineWidth = 2; ell(b.x - f / 2, b.y - h, f / 2, 5); fs(b.c); ell(b.x + f / 2, b.y - h, f / 2, 5); fs(b.c); ctx.lineWidth = 3;
+    }
+  }
   // ambient: fireflies
   for (const amb of P.ambient || []) {
     if (amb.type !== 'fireflies') continue; const c = at(amb.at);
@@ -1482,11 +1763,11 @@ function drawWorld() {
     for (const o of interactables()) {
       const d = dist(pl.x, pl.y, o.x, o.y), show = o.kind === 'ship' ? d < 220 : o.kind === 'npc' || o.kind === 'rival' ? d < 160 : near === o;
       if (!show) continue;
-      const label = o.kind === 'ship' ? (game.missing().length ? 'Your ship (check)' : 'Your ship: ready!') : o.name;
+      const name = o.kind === 'ship' ? (game.missing().length ? 'Your ship' : 'Your ship: ready!') : o.name, label = near === o ? `${verbOf(o)} · ${name}` : name;
       tag(label, o.x, o.y - (o.tagY || (o.kind === 'ship' ? 95 : o.look && o.look.kid ? 62 : o.kind === 'npc' ? 80 : o.kind === 'rival' ? 125 : 55)), near === o);
     }
     const g = goal();
-    if (g.o && !showMap) { // objective arrow around the player
+    if (g.o && !showMap && (profile.assist || hintT > 0)) { // objective arrow: only with assist on or after a hint ping
       const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy);
       if (d > 150) { const a = Math.atan2(dy, dx), pr = 58 + Math.sin(T * 5) * 5; ctx.save(); ctx.translate(pl.x + Math.cos(a) * pr, pl.y - 30 + Math.sin(a) * pr); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); fs('#ffd84d'); ctx.restore(); }
     }

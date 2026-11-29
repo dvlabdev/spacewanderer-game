@@ -5,6 +5,7 @@
 //  decor and entities; everything here is generic.
 // =====================================================================
 let W = null; // the current world
+const SEEN = 120; // map fog cell size
 
 // Resolve a position spec: 'pointName' | {at, dx, dy} | {at, r, a (radians)} | {at, r, toward: 'point'} | {x, y}
 function at(spec) {
@@ -21,7 +22,7 @@ function at(spec) {
 
 function buildWorld(P) {
   seedRng(P.seed || 1);
-  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
+  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
   for (const k in P.points) W.pt[k] = { ...P.points[k] };
 
   // ---- paths (quadratic curves sampled into points)
@@ -38,6 +39,13 @@ function buildWorld(P) {
     for (const [dx, dy] of w.pads || []) W.pads.push({ x: c.x + dx, y: c.y + dy });
   }
   for (const ch of P.chasms || []) { const c = at(ch.at); W.chasms.push({ ...ch, x: c.x, y: c.y }); }
+  // ---- fences: rings of posts with one gap (closed by a 'gate' prop). gate: point name the gap faces
+  for (const fd of P.fences || []) {
+    const c = at(fd.at), g = at(fd.gate), f = { ...fd, x: c.x, y: c.y, ga: Math.atan2(g.y - c.y, g.x - c.x), gw: (fd.gap || 70) / 2 / fd.r };
+    W.fences.push(f);
+    const n = Math.ceil(TAU * f.r / 34);
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, da = Math.atan2(Math.sin(a - f.ga), Math.cos(a - f.ga)); if (Math.abs(da) < f.gw + .12) continue; addDecor(fd.post || 'post', c.x + Math.cos(a) * f.r, c.y + Math.sin(a) * f.r, 12); }
+  }
 
   // ---- colliders from water and chasms
   for (const c of W.water) W.col.push({ x: c.x, y: c.y, r: c.r - 14 });
@@ -77,7 +85,9 @@ function buildWorld(P) {
   // ---- pickups: { id, look, item, n, near, rad, min, ... }
   for (const pk of P.pickups || []) {
     for (let i = 0; i < (pk.n || 1); i++) {
-      const p = pk.pos ? at(pk.pos) : freeSpot(at(pk.near), pk.rad || 300, pk.min || 0);
+      let p; if (pk.pos) p = at(pk.pos);
+      else if (pk.alongPaths) { const ps = spick(W.paths), q = ps[3 + (rnd() * (ps.length - 6) | 0)]; p = freeSpot(q, 110, 45); }
+      else p = freeSpot(at(pk.near), pk.rad || 300, pk.min || 0);
       W.items.push({ ...pk, ...p, kind: 'pickup', idx: W.items.length, a: R(-.6, .6), stays: !!pk.stays, n: 1, taken: false });
     }
   }
@@ -85,12 +95,14 @@ function buildWorld(P) {
 
   // ---- characters and props
   for (const n of P.npcs || []) { const p = at(n.pos); W.npcs.push({ ...n, kind: 'npc', x: p.x, y: p.y, sx: p.x, sy: p.y, ph: Math.random() * 9, look: { ...n.look } }); }
-  for (const o of P.props || []) { const p = at(o.pos); W.props.push({ ...o, x: p.x, y: p.y }); if (o.solid) W.col.push({ x: p.x, y: p.y - 6, r: o.solid }); }
+  for (const o of P.props || []) { const p = o.pos ? at(o.pos) : { x: 0, y: 0 }; W.props.push({ ...o, x: p.x, y: p.y }); if (o.solid) W.col.push({ x: p.x, y: p.y - 6, r: o.solid }); }
   for (const d of P.patrols || []) W.patrols.push({ ...d, c: at(d.around), x: 0, y: 0, dx: 0, dy: 0, z: 34, a: d.a || 0, kind: 'patrol' });
   if (P.companion) { const p = at(P.companion.pos); W.companion = { ...P.companion, kind: 'companion', x: p.x, y: p.y, sx: p.x, sy: p.y, look: { ...P.companion.look } }; }
   if (P.rival) { const p = at(P.rival.home); W.rival = { ...P.rival, kind: 'rival', x: p.x, y: p.y, hx: p.x, hy: p.y, t: 0, stun: 0, z: 0, face: -1 }; }
   const sp = at(P.ship.pos); W.ship = { kind: 'ship', name: 'Your ship', x: sp.x, y: sp.y, ang: P.ship.ang ?? 1.25, alt: 0, fl: 0, wreck: true, landed: true };
   W.shipCol = { x: sp.x, y: sp.y, r: 70 }; W.col.push(W.shipCol);
+  for (const o of W.props) { const k = SW.kinds[o.kind]; if (k && k.init) k.init(o); }
+  W.seen = new Uint8Array(Math.ceil(W.w / SEEN) * Math.ceil(W.h / SEEN)); W.seenW = Math.ceil(W.w / SEEN);
   rnd = Math.random;
   return W;
 }
@@ -113,6 +125,7 @@ function isFree(x, y, r, gap = 10) {
   if (nearPath(x, y, r + 40) || inWater(x, y, r + 30)) return false;
   for (const ch of W.chasms) if (dist(x, y, ch.x, ch.y) < ch.r + 60 + r) return false;
   for (const [p, c] of W.P.clear || []) { const q = at(p); if (dist(x, y, q.x, q.y) < c + r) return false; }
+  for (const f of W.fences) if (dist(x, y, f.x, f.y) < f.r + 50 + r) return false;
   for (const d of W.decor) if (Math.abs(d.x - x) < 120 && dist(x, y, d.x, d.y) < r + d.r + gap) return false;
   return true;
 }

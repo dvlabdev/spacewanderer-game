@@ -60,7 +60,24 @@ SW.art.beacon = { draw(o) { // o.on set by state()
   if (on) { ctx.strokeStyle = 'rgba(255,93,93,.6)'; for (let i = 0; i < 3; i++) { const k = (T * .8 + i / 3) % 1; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(x, y - 170 - k * 120, 20 + k * 60, 6 + k * 18, 0, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1; ctx.strokeStyle = OL; }
   ctx.fillStyle = '#ffd84d'; font(16); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('K', x, y - 12);
 } };
-SW.art.crater = { k: 0, draw() {} }; // painted by paintGround below
+SW.art.totem = { draw(d) { // the Blib village totem (landmark)
+  const { x, y } = d; shadow(x, y + 2, 26);
+  for (let i = 0; i < 3; i++) { const cy = y - 22 - i * 34, c = ['#7fc6ff', '#ffb347', '#9be15d'][i]; ell(x, cy, 20, 18); fs(c); ell(x, cy - 3, 7, 7); fs('#fff'); ctx.fillStyle = OL; circ(x, cy - 3, 3); ctx.fill(); }
+  ctx.beginPath(); ctx.moveTo(x - 6, y - 118); ctx.quadraticCurveTo(x - 14, y - 136, x - 18, y - 142); ctx.moveTo(x + 6, y - 118); ctx.quadraticCurveTo(x + 14, y - 136, x + 18, y - 142); ctx.stroke(); circ(x - 18, y - 144, 5); fs('#fff59d'); circ(x + 18, y - 144, 5); fs('#fff59d');
+} };
+SW.art.satellite = { draw(d) { // an old wreck: an earlier victim of Krax's beacon (landmark)
+  const { x, y } = d; shadow(x, y + 4, 50); ctx.fillStyle = '#b98f5e'; ell(x, y + 2, 46, 14); ctx.fill();
+  ctx.save(); ctx.translate(x, y - 20); ctx.rotate(-.4);
+  rr(-60, -8, 40, 22, 3); fs('#5ec8ff'); rr(20, -8, 40, 22, 3); fs('#5ec8ff'); ctx.beginPath(); ctx.moveTo(-40, -8); ctx.lineTo(-40, 14); ctx.moveTo(40, -8); ctx.lineTo(40, 14); ctx.stroke();
+  rr(-20, -18, 40, 40, 8); fs('#c7cbd6'); circ(0, -26, 12); fs('#e8e8f0'); ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(10, -44); ctx.stroke(); circ(10, -46, 3); fs('#ff5d5d');
+  ctx.restore(); if (Math.random() < .02) burst(x + R(-30, 30), y - 30, '#ffd84d', 3, 80);
+} };
+SW.art.bigcrystal = { draw(d) { // a giant crystal you can see from far away (landmark)
+  const { x, y } = d; shadow(x, y + 4, 60); const g = .5 + Math.sin(T * 1.5) * .5;
+  ctx.globalAlpha = .18 + g * .12; ctx.fillStyle = '#ff9ae6'; circ(x, y - 120, 90); ctx.fill(); ctx.globalAlpha = 1;
+  shard(x - 34, y, 18, 110, -.3, '#b79cff'); shard(x + 34, y, 16, 100, .3, '#7de3f4'); shard(x, y + 4, 30, 230, 0, '#f59ad8');
+  ctx.fillStyle = '#fff'; star(x - 6, y - 200, 6 + g * 6);
+} };
 
 // Blib accessories (used by look.acc)
 SW.acc.elder = {
@@ -103,7 +120,7 @@ SW.looks.junkking = (k, x, y, sc = 1) => {
 
 // ---------------------------------------------------------------- the planet
 { // block scope keeps this planet's constants private
-const FUEL = 50;
+const FUEL = 60;
 SW.planet({
   id: 'verdalis', name: 'Verdalis', title: 'The Shipwreck of Verdalis',
   seed: 7, size: { w: 3000, h: 2200 },
@@ -113,7 +130,7 @@ SW.planet({
   points: {
     crash: { x: 520, y: 1650 }, village: { x: 1550, y: 1000 }, lake: { x: 760, y: 640 }, forest: { x: 2480, y: 560 },
     crystal: { x: 2300, y: 1620 }, nibSpot: { x: 2780, y: 330 }, grob: { x: 1050, y: 800 }, shore: { x: 1020, y: 830 },
-    camp: { x: 2620, y: 1820 },
+    camp: { x: 2620, y: 1820 }, grove: { x: 2480, y: 560 }, groveGate: { x: 2299, y: 646 }, garden: { x: 1300, y: 470 },
   },
   base: { ground: '#9bd56b', ground2: '#a6db74', outside: '#3f8f5c', tuft: '#6fb04f', flowers: .3,
     scatter: [['tree', .3, 28, 40], ['rock', .1, 12, 24], ['mush', .03, 16, 22]], border: 'tree' },
@@ -123,19 +140,21 @@ SW.planet({
     { id: 'crystal', at: 'crystal', r: 580, ground: '#e7cdf0', edge: '#d6b2e4', spread: 420, blobs: 16, tuft: '#c9a2d8', flowers: .15, border: 'spire',
       scatter: [['spire', .4, 20, 34], ['rock', .22, 14, 26]] },
   ],
-  paths: [['crash', 'village', -120], ['village', 'shore', 60], ['village', 'forest', -80], ['village', 'crystal', 90]],
+  paths: [['crash', 'village', -120], ['village', 'shore', 60], ['village', 'groveGate', -80], ['village', 'crystal', 90]],
   plazas: [{ at: 'village', r: 165 }],
   water: [{ at: 'lake', blobs: [[0, 0, 200], [170, -30, 150], [-170, 50, 140], [70, 130, 120], [-60, -130, 130], [-230, -80, 100]], pads: [[-140, -80], [120, 60], [-60, 120], [-200, 50]] }],
   chasms: [{ id: 'gorge', at: 'camp', r: 290, floor: '#cdbb9a', entry: 'crystal' }],
-  clear: [['crash', 330], ['village', 300], ['grob', 130], ['nibSpot', 90]],
+  clear: [['crash', 330], ['village', 300], ['grob', 130], ['nibSpot', 90], ['grove', 360], ['garden', 220], [{ x: 1150, y: 300 }, 110], [{ x: 2130, y: 1880 }, 110]],
+  // fenced areas; each gap is closed by a 'gate' prop (below)
+  fences: [{ id: 'grove', at: 'grove', r: 150, gate: 'village' }, { id: 'vault', at: { at: 'camp', dx: 150, dy: 40 }, r: 62, gate: 'camp', gap: 60 }, { id: 'garden', at: 'garden', r: 85, gate: 'grob' }],
   decor: [
     { type: 'hut', at: 'village', ring: { r: 250, angles: [70, 108, 236, 266, 298] }, r: 55 },
     { type: 'stall', pos: { x: 1720, y: 1030 }, r: 50 },
     { type: 'tent', pos: { at: 'camp', dx: -30, dy: 222 }, r: 50 },
     ...[[.6, 225], [-1.2, 230], [2.65, 225], [-.3, 230], [4.6, 225]].map(([a, r]) => ({ type: 'junk', pos: { at: 'camp', r, a }, r: [22, 30] })),
   ],
-  ambient: [{ type: 'fireflies', at: 'forest', n: 30, spread: 500 }],
-  mapLabels: [['Crash site', { at: 'crash', dy: 90 }], ['Blib village', { at: 'village', dy: 180 }], ['Lake', 'lake'], ['Mushroom forest', 'forest'], ['Crystal fields', 'crystal'], ["Krax's camp", 'camp']],
+  ambient: [{ type: 'fireflies', at: 'forest', n: 30, spread: 500 }, { type: 'butterflies', at: 'village', n: 8, spread: 380 }, { type: 'butterflies', at: 'crash', n: 5, spread: 300 }],
+  mapLabels: [['Berry grove', { at: 'grove', dy: -170 }], ['Crash site', { at: 'crash', dy: 90 }], ['Blib village', { at: 'village', dy: 180 }], ['Lake', 'lake'], ['Mushroom forest', 'forest'], ['Crystal fields', 'crystal'], ["Krax's camp", 'camp']],
   paintGround(vis) { // the crash crater and the scorch trail
     const c = at('crash'); if (!vis({ x: c.x, y: c.y, r: 500 })) return;
     ctx.fillStyle = '#c29c68'; ell(c.x + 20, c.y + 5, 150, 60); ctx.fill();
@@ -160,7 +179,9 @@ SW.planet({
   pickups: [
     { id: 'scrap', look: 'plate', item: 'scrap', n: 3, near: 'crash', rad: 300, min: 170, label: s => `Hull plate ${s.inv.scrap}/3`,
       onPick: (s, g) => { if (s.inv.scrap === 3) g.toast('All hull plates found!'); } },
-    { id: 'bush', look: 'berrybush', item: 'berry', n: 8, near: 'forest', rad: 480, min: 60, stays: true, c: '#7ff5ff' },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 4, near: 'grove', rad: 95, stays: true, c: '#7ff5ff' },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 4, near: 'forest', rad: 520, min: 380, stays: true, c: '#7ff5ff' },
+    { id: 'glim', look: 'glim', item: 'glims', n: 30, alongPaths: true, c: '#ffd84d', label: () => '+1 ✦' },
     { id: 'crystal', look: 'gem', item: 'crystal', n: 7, near: 'crystal', rad: 420, min: 40, c: '#ff7ad9' },
     { id: 'claw', look: 'claw', item: 'claw', n: 1, near: 'crash', rad: 260, min: 150, c: '#ff5d5d', label: () => 'A magnet claw?!',
       onPick: (s, g) => { s.f.claw = true; g.say(g.self, ["Wait. This isn't from my ship. It's a giant magnet claw, stamped with a big K.", 'So my ship didn\'t just crash. Something PULLED it out of the sky. Who would do that?']); } },
@@ -207,6 +228,41 @@ SW.planet({
     { id: 'sw_b', kind: 'switch', group: 'beacon', k: 'b', c: '#5ec8ff', name: 'Blue switch', pos: { at: 'camp', dx: 0, dy: 58 } },
     { id: 'sw_y', kind: 'switch', group: 'beacon', k: 'y', c: '#ffd84d', name: 'Yellow switch', pos: { at: 'camp', dx: 52, dy: 34 } },
     { id: 'stash', kind: 'chest', name: "Krax's stash", pos: { at: 'camp', dx: 78, dy: -40 }, opens: s => !!s.f.beaconOff, gives: 'chip' },
+    // berry grove: push the crate onto the plate
+    { id: 'g_grove', kind: 'gate', fence: 'grove', name: 'Old Blib gate', plates: ['p_grove'], opened: 'The old Blib gate creaks open!', ex: "An old Blib gate, stuck shut. There's a stone plate on the ground nearby... something heavy might open it." },
+    { id: 'p_grove', kind: 'plate', name: 'Stone plate', pos: { x: 2290, y: 745 } },
+    { id: 'c_grove', kind: 'crate', name: 'Crate', pos: { x: 2175, y: 600 } },
+    // Krax's vault (optional): a crate on one plate, Nibbles on the other
+    { id: 'g_vault', kind: 'gate', fence: 'vault', name: "Krax's vault", plates: ['p_v1', 'p_v2'], opened: "Krax's vault is open!", ex: 'Krax\'s vault. Two plates, two heavy things. A crate... and something fluffy?' },
+    { id: 'p_v1', kind: 'plate', name: 'Vault plate', pos: { at: 'camp', dx: 40, dy: 150 } },
+    { id: 'p_v2', kind: 'plate', name: 'Vault plate', pos: { at: 'camp', dx: 150, dy: 150 } },
+    { id: 'c_vault', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: -50, dy: 120 } },
+    { id: 'hoard', kind: 'search', art: 'junk', name: "Krax's hoard", pos: { at: 'camp', dx: 160, dy: 50 }, gives: { glims: 20, crystal: 2 }, found: 'Twenty glims and two crystals, all stolen from crashed ships. Finders keepers, Krax.' },
+    // camp cover: crates block searchlights, tall grass hides you
+    { id: 'c_cov1', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: -120, dy: -40 } },
+    { id: 'c_cov2', kind: 'crate', name: 'Crate', pos: { at: 'camp', dx: 10, dy: -135 } },
+    { id: 'grass1', kind: 'cover', pos: { at: 'camp', dx: -150, dy: 60 } },
+    { id: 'grass2', kind: 'cover', pos: { at: 'camp', dx: -70, dy: -150 } },
+    { id: 'grass3', kind: 'cover', pos: { at: 'camp', dx: 135, dy: -95 } },
+    // Grob's old garden (optional): Nibbles sits on the plate
+    { id: 'g_garden', kind: 'gate', fence: 'garden', name: "Grob's garden gate", plates: ['p_garden'], opened: "Grob's garden is open!", ex: "Grob's old garden. The gate plate is small... about Nibbles-sized." },
+    { id: 'p_garden', kind: 'plate', name: 'Garden plate', pos: { x: 1175, y: 610 } },
+    { id: 'tackle', kind: 'search', art: 'log', name: "Grob's tackle box", pos: { at: 'garden', dx: 10, dy: 10 }, gives: { glims: 15, crystal: 1 }, found: "Grob's lost tackle box! Fifteen glims and a crystal. He'd want me to have them. Probably." },
+    // things to rummage through
+    { id: 'log1', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 1150, y: 1360 }, gives: { glims: 6 }, found: 'Six glims! Somebody hid their savings in a log.' },
+    { id: 'log2', kind: 'search', art: 'log', name: 'Hollow log', pos: { x: 700, y: 1150 }, gives: { glims: 3, crystal: 1 } },
+    { id: 'junk1', kind: 'search', art: 'junk', name: 'Junk pile', pos: { at: 'camp', dx: -215, dy: 95 }, gives: { glims: 6 } },
+    { id: 'junk2', kind: 'search', art: 'junk', name: 'Ship debris', pos: { x: 300, y: 1830 }, gives: { glims: 5 }, found: 'Bits of my snack cabinet... and five glims of space change.' },
+    // landmarks you can see from afar and examine
+    { id: 'totem', kind: 'sign', art: 'totem', name: 'Blib totem', pos: { x: 1320, y: 860 }, solid: 18 },
+    { id: 'satellite', kind: 'sign', art: 'satellite', name: 'Old wreck', pos: { x: 1150, y: 300 }, solid: 34 },
+    { id: 'bigcrystal', kind: 'sign', art: 'bigcrystal', name: 'Giant crystal', pos: { x: 2130, y: 1880 }, solid: 30 },
+    // launch pads: fast travel once found
+    { id: 'pad_crash', kind: 'pad', name: 'Launch pad: Crash site', pos: { at: 'crash', dx: 170, dy: 130 } },
+    { id: 'pad_village', kind: 'pad', name: 'Launch pad: Village', pos: { at: 'village', dx: 0, dy: 125 } },
+    { id: 'pad_lake', kind: 'pad', name: 'Launch pad: Lake', pos: { x: 1130, y: 900 } },
+    { id: 'pad_forest', kind: 'pad', name: 'Launch pad: Forest', pos: { x: 2150, y: 760 } },
+    { id: 'pad_crystal', kind: 'pad', name: 'Launch pad: Crystal fields', pos: { at: 'crystal', dx: -70, dy: 70 } },
   ],
   puzzles: {
     beacon: { code: 'ypb', solved: s => !!s.f.beaconOff,
@@ -238,6 +294,7 @@ SW.planet({
     if (!s.f.claw) return { t: 'Something else is glinting near the crash...', o: g.nearest('claw') };
     if (!s.f.metMoru) return { t: 'Look for locals: follow the path to the village', o: npc('moru') };
     if (!s.f.pip) return { t: 'Ask Pip about the Thruster Coil', o: npc('pip') };
+    if (s.f.pip === 1 && s.inv.berry < 5 && !s.f.open_g_grove && !g.nearest('bush', b => !g.prop('g_grove') || Math.hypot(b.x - 2480, b.y - 560) > 200)) return { t: "Open the old Blib gate to the berry grove (something heavy on its plate?)", o: g.prop('p_grove') };
     if (s.f.pip === 1 && s.inv.berry < 5) return { t: `Pick glowberries in the mushroom forest (${s.inv.berry}/5)`, o: g.nearest('bush') };
     if (s.f.pip === 1) return { t: 'Bring the glowberries to Pip', o: npc('pip') };
     if (!s.f.grob) return { t: 'Ask Grob at the lake about the Nav Chip', o: npc('grob') };
@@ -262,6 +319,8 @@ SW.planet({
     s.f.pip && [s.f.pip === 2 ? "Pip's glowberries" : `Pip's glowberries ${Math.min(5, s.inv.berry)}/5`, s.f.pip === 2],
     s.f.grob && [s.f.grob === 2 ? 'Nibbles found (now your pal!)' : 'Find Nibbles', s.f.grob === 2],
     s.f.read_note && !s.f.beaconOff && ['Note: not blue first; pink right after yellow', false],
+    s.f.read_g_vault && ["Optional: open Krax's vault", !!s.f.open_g_vault],
+    s.f.grob === 2 && ["Optional: Grob's old garden", !!s.f.open_g_garden],
   ],
   talk: {
     moru(s, g) {
@@ -281,7 +340,8 @@ SW.planet({
     pip(s, g) {
       if (!s.f.pip) return [
         "Oh! Hello, bubble-head! I'm Pip. I grow the tastiest glowberries on Verdalis... well, I did.",
-        'Wild glowberries grow in the mushroom forest up north-east, but my legs are too short for the big mushrooms.',
+        'Glowberries grow in the mushroom forest up north-east, and the best ones in the old Blib grove. Its gate is stuck, though.',
+      'Blib gates open when something heavy sits on their stone plate. I am not heavy. I tried.',
         { t: "Bring me 5 glowberries and I'll give you the shiny coil I found. It hums when it's angry!", o: [
           { t: "Deal! I'll get them.", f: () => { s.f.pip = 1; g.sfx('quest'); g.toast('New quest: Glowberries for Pip'); return ['Yay! Watch out for the spotty mushrooms. They look at you.']; } },
           { t: 'Maybe later.', f: () => ["Okay! The berries aren't going anywhere. Probably."] }] }];
@@ -303,14 +363,18 @@ SW.planet({
         { t: "Here are the Hop-Boots. Press SPACE (or HOP) near the gorge and you'll bounce right over.", f: () => { s.f.grob = 2; s.f.boots = true; g.setCompanion('pal'); g.grantGadget('hopboots'); g.rep(1, 'found Nibbles'); } },
         "Krax's drones zap anyone caught in their lights. Watch where they look and slip past behind them.",
         "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
+        "If he likes you, ask him to SIT on a stone plate. He used to open my old garden gate that way. Lost my tackle box in there.",
         { w: g.self, t: "Nibbles joined you! He'll dig up treasure when you walk near it." }];
       return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
     },
     zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful."); return g.shop(n, hi); },
     tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
-    bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!"])],
+    bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!", "Krax hides behind crates when he plays hide and seek with his drones. He always wins.", 'Launch pads hop you between places! The old Blibs built them. We forgot how. Oops.'])],
     krax: (s, g) => g.rival.mode === 'sleep' ? [{ w: g.self, t: 'Krax is snoring on a pile of stolen ship parts. Better not wake him.' }]
       : [pick(['YOU! You switched off my beacon! Do you know how much junk I lose every day?!', 'Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])],
+    totem: () => ['The Blib totem. Three Blibs stacked up: the forest one points north-east, the crystal one south-east, the lake one north-west.', 'Somebody has carved "KRAX GO HOME" on the back.'],
+    satellite: s => ['An old satellite, half buried. A sticker says "PROPERTY OF THE STAR POST".', s.f.claw ? 'Same magnet-claw dents as my ship. Krax has been doing this for a long time.' : "It's covered in big round dents... like something grabbed it."],
+    bigcrystal: s => ['A giant crystal, humming softly. You can see it from half the planet.', s.f.beaconOff ? 'It hums a happy tune now that the beacon is off.' : 'Its hum wobbles in time with a red light blinking further south-east.'],
     note: () => [{ t: 'A greasy note, in big angry letters:' }, { t: '"BEACON SHUTDOWN (only for emergencies, which there won\'t be): Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP!  -K"' }, { t: 'Never blue first, and pink right after yellow... I can work that out.' }],
     beacon: s => [s.f.beaconOff ? 'The Grabber Beacon is dark and silent. No more ships will fall here.' : 'A huge Grabber Beacon, humming and pointing at the sky. So THIS pulled my ship down! The three switches around it must shut it off.'],
     stash: (s, g) => [s.f.beaconOff ? (s.inv.chip ? 'Empty, apart from a sock. Ew.' : 'The lock is dead. Quick, grab the chip!') : 'A heavy chest stamped with a K. The lock glows red, powered by the beacon.'],
