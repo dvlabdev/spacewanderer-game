@@ -7,11 +7,13 @@ Each planet is a self-contained 15–30 minute episode with puzzles, sneaking, g
 
 | Key | Action |
 |---|---|
-| WASD / arrows | walk (or tap where to go) |
+| WASD / arrows | walk (on touch: drag anywhere for a stick, or tap where to go) |
 | E / Enter | talk, use, examine (or tap the thing) |
 | Space | use gadget (Hop-Boots) |
-| M | map |
+| Tab | open the book: Journal, Backpack, Map, Ship (game pauses) |
+| J / B / M / P | jump straight to the Journal / Backpack / Map / Ship page |
 | Q | quest log |
+| H / G | hint ping / assist arrow |
 | X | sound on/off |
 
 ## Project layout
@@ -26,12 +28,15 @@ src/engine/             <- shared by every planet
   draw.js               drawing primitives + shared art (trees, rocks, blibs, astronaut, ship...)
   world.js              builds a world from a planet description; ground painter; collisions
   dialog.js             conversations (pages, choices, typewriter)
-  hud.js                inventory, quest log, objective banner, toasts, map
+  hud.js                inventory, quest log, objective banner, buttons, toasts
+  ui.js                 the book (Journal, Backpack, hand-drawn Map, Ship), touch stick, speech bubbles
   gadgets.js            gadgets that carry over between planets (Hop-Boots)
+  dev.js                dev mode (off unless the URL has ?dev): test panel, cheats, sandbox map
   game.js               state machine, saves, the planet API (`game.*`), update + draw loop
 src/planets/
   01-verdalis.js        Episode 1: The Shipwreck of Verdalis (data + small story scripts)
 tools/playtest.js       headless playthrough (needs Playwright): npm test
+tools/devtest.js        dev mode smoke test: npm run devtest
 docs/ADDING_A_PLANET.md how to add an episode
 ```
 
@@ -50,3 +55,11 @@ docs/ADDING_A_PLANET.md how to add an episode
 All saves are in `localStorage`:
 - `spacewanderer.profile` holds gadgets, reputation per planet and finished planets. It carries over between planets.
 - `spacewanderer.planet.<id>` holds progress on one planet. It autosaves every 3 seconds and is cleared at takeoff.
+
+## Dev mode (for testing)
+
+Open `index.html?dev` (or `dev.html?dev`). It is off without `?dev`, so players never see it.
+- **`** (backquote) or the red DEV badge opens the panel. **Alt + click** teleports.
+- The panel can start any planet or the hidden **Sandbox** (a small map with every engine kind), skip the intro, jump to a chapter, teleport to points, pads, people and props, change items, gadgets and story flags, set the companion and rival, damage or repair ship systems, and toggle ghost (drones ignore you), no-clip and game speed.
+- From the console or a test: `SW.dev.tp('village')`, `SW.dev.give('glims', 50)`, `SW.dev.preset(2)`, `SW.dev.sandbox()`, `SW.dev.ship('engine', 0)`.
+- Chapter jumps come from `SW.devPresets.<planetId>` (Verdalis's are in `src/engine/dev.js`).

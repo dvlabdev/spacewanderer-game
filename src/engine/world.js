@@ -22,7 +22,7 @@ function at(spec) {
 
 function buildWorld(P) {
   seedRng(P.seed || 1);
-  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
+  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], ice: [], floes: [], holes: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
   for (const k in P.points) W.pt[k] = { ...P.points[k] };
 
   // ---- paths (quadratic curves sampled into points)
@@ -39,6 +39,13 @@ function buildWorld(P) {
     for (const [dx, dy] of w.pads || []) W.pads.push({ x: c.x + dx, y: c.y + dy });
   }
   for (const ch of P.chasms || []) { const c = at(ch.at); W.chasms.push({ ...ch, x: c.x, y: c.y }); }
+  // ---- ice sheets (blobs of circles). Slippery: you and pushed crates keep sliding.
+  //      thin: true = it cracks if you stay on it too long; floes are safe snow islands inside it.
+  for (const s of P.ice || []) {
+    const c = at(s.at);
+    for (const [dx, dy, r] of s.blobs) W.ice.push({ x: c.x + dx, y: c.y + dy, r, thin: !!s.thin, sheet: s });
+    for (const [dx, dy, r] of s.floes || []) W.floes.push({ x: c.x + dx, y: c.y + dy, r });
+  }
   // ---- fences: rings of posts with one gap (closed by a 'gate' prop). gate: point name the gap faces
   for (const fd of P.fences || []) {
     const c = at(fd.at), g = at(fd.gate), f = { ...fd, x: c.x, y: c.y, ga: Math.atan2(g.y - c.y, g.x - c.x), gw: (fd.gap || 70) / 2 / fd.r };
@@ -77,7 +84,7 @@ function buildWorld(P) {
   }
   for (let i = 0; i < 10; i++) W.blobs.push({ x: R(0, W.w), y: R(0, W.h), r: R(120, 220), reg: { ground: P.base.ground2 || P.base.ground, edge: P.base.ground2 || P.base.ground } });
   for (let i = 0; i < (P.tufts || 1400); i++) {
-    const x = R(0, W.w), y = R(0, W.h); if (inWater(x, y, 25) || nearPath(x, y, 30) || nearChasm(x, y, 45)) continue;
+    const x = R(0, W.w), y = R(0, W.h); if (inWater(x, y, 25) || nearPath(x, y, 30) || nearChasm(x, y, 45) || onIceSheet(x, y, 20)) continue;
     const reg = regionAt(x, y);
     W.tufts.push({ x, y, k: rnd() < (reg.flowers ?? .3) ? 1 : 0, g: reg.tuft || '#6fb04f', c: spick(P.flowers || ['#fff2a8', '#ffb3d1', '#ffffff', '#c9b6ff']) });
   }
@@ -115,6 +122,13 @@ function addDecor(type, x, y, r, extra = {}) {
   const k = extra.k ?? art.k ?? .6; if (k > 0) W.col.push({ x, y: y - (art.colY || 0) * r, r: r * k });
   return d;
 }
+// What is under (x, y)? 'thin' | 'ice' | null. Floes are safe snow, even inside thin ice.
+function iceAt(x, y) {
+  if (!W.ice.length || W.floes.some(f => dist(x, y, f.x, f.y) < f.r)) return null;
+  let k = null; for (const c of W.ice) if (Math.abs(x - c.x) < c.r && dist(x, y, c.x, c.y) < c.r) { if (c.thin) return 'thin'; k = 'ice'; }
+  return k;
+}
+const onIceSheet = (x, y, m = 0) => W.ice.some(c => dist(x, y, c.x, c.y) < c.r + m);
 function regionAt(x, y) { for (const reg of W.P.regions || []) { const c = at(reg.at); if (dist(x, y, c.x, c.y) < reg.r) return reg; } return W.P.base; }
 function inWater(x, y, m = 0) { return W.water.some(c => dist(x, y, c.x, c.y) < c.r + m); }
 function nearChasm(x, y, m) { return W.chasms.some(c => Math.abs(dist(x, y, c.x, c.y) - c.r) < m); }
@@ -122,7 +136,7 @@ function insideChasm(x, y, ch = W.chasms[0], m = 0) { return ch && dist(x, y, ch
 function nearPath(x, y, d) { for (const ps of W.paths) for (const p of ps) if (Math.abs(p.x - x) < d && Math.abs(p.y - y) < d && dist(p.x, p.y, x, y) < d) return true; return false; }
 function isFree(x, y, r, gap = 10) {
   if (x < 30 || y < 30 || x > W.w - 30 || y > W.h - 30) return false;
-  if (nearPath(x, y, r + 40) || inWater(x, y, r + 30)) return false;
+  if (nearPath(x, y, r + 40) || inWater(x, y, r + 30) || onIceSheet(x, y, r + 30)) return false;
   for (const ch of W.chasms) if (dist(x, y, ch.x, ch.y) < ch.r + 60 + r) return false;
   for (const [p, c] of W.P.clear || []) { const q = at(p); if (dist(x, y, q.x, q.y) < c + r) return false; }
   for (const f of W.fences) if (dist(x, y, f.x, f.y) < f.r + 50 + r) return false;
@@ -174,6 +188,28 @@ function drawGround(x0, y0, x1, y1) {
     ctx.lineWidth = 26; ctx.strokeStyle = '#1d1633'; ctx.beginPath(); ctx.arc(ch.x, ch.y + 14, ch.r, 0, TAU); ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = OL; circ(ch.x, ch.y, ch.r - 33); ctx.stroke(); circ(ch.x, ch.y, ch.r + 33); ctx.stroke();
     if (ch.entry) for (const r of [ch.r + 52, ch.r - 52]) { const q = at({ at: { x: ch.x, y: ch.y }, r, toward: ch.entry }); ctx.fillStyle = 'rgba(255,216,77,.55)'; ell(q.x, q.y, 22, 10); ctx.fill(); ctx.stroke(); }
+  }
+  if (W.ice.some(vis)) { // ice: a pale rim, the sheet, streaks; thin ice is darker with dark patches; floes are snow
+    for (const [thin, rim, top] of [[false, '#cfe6f7', '#bfe6fb'], [true, '#b7d6ee', '#8fc4e6']]) {
+      const L = W.ice.filter(c => c.thin === thin); if (!L.length) continue;
+      ctx.fillStyle = rim; for (const c of L) { circ(c.x, c.y, c.r + 10); ctx.fill(); }
+      ctx.fillStyle = OL; ctx.globalAlpha = .55; for (const c of L) { circ(c.x, c.y + 3, c.r + 3); ctx.fill(); } ctx.globalAlpha = 1;
+      ctx.fillStyle = top; for (const c of L) { circ(c.x, c.y, c.r); ctx.fill(); }
+      ctx.save(); ctx.beginPath(); for (const c of L) { ctx.moveTo(c.x + c.r, c.y); ctx.arc(c.x, c.y, c.r, 0, TAU); } ctx.clip();
+      if (thin) { ctx.fillStyle = 'rgba(40,90,140,.22)'; for (const c of L) for (let i = 0; i < 4; i++) { const a = i * 2.3 + c.x, d = c.r * (.25 + (i * .17) % .5); ell(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d * .7, 26 + i * 7, 11 + i * 3); ctx.fill(); } }
+      ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4;
+      for (const c of L) for (let i = 0; i < 3; i++) { const ox = c.x - c.r * .5 + i * c.r * .35, oy = c.y - c.r * .3 + ((i * 37) % 50); ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + 40, oy - 14); ctx.stroke(); }
+      if (thin) { ctx.strokeStyle = 'rgba(43,35,64,.25)'; ctx.lineWidth = 1.5; for (const c of L) { ctx.beginPath(); for (let i = 0; i < 5; i++) { const a = i * 1.9 + c.y, x = c.x + Math.cos(a) * c.r * .5, y = c.y + Math.sin(a) * c.r * .4; ctx.moveTo(x, y); ctx.lineTo(x + 18, y + 9); ctx.lineTo(x + 30, y + 3); } ctx.stroke(); } }
+      ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+    }
+    for (const f of W.floes) { if (!vis(f)) continue; ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(f.x, f.y + 6, f.r + 2, f.r * .8 + 2); ctx.fill(); ell(f.x, f.y, f.r, f.r * .8); fs('#f4f9ff'); ctx.fillStyle = '#ffffff'; ell(f.x - f.r * .2, f.y - f.r * .2, f.r * .5, f.r * .3); ctx.fill(); }
+    // holes you fell through (they freeze over again), and cracks under your boots
+    for (const h of W.holes) { const k = clamp(h.t / 3, 0, 1); ctx.globalAlpha = k; ell(h.x, h.y, 34, 16); fs('#2a5d8a'); ctx.globalAlpha = 1; }
+    if (pl.thinT > .05 && !pl.hidden) {
+      const k = clamp(pl.thinT / THIN_TIME, 0, 1); ctx.strokeStyle = 'rgba(30,50,90,.8)'; ctx.lineWidth = 2 + k * 2; ctx.beginPath();
+      for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + .4, l = 10 + k * 46; ctx.moveTo(pl.x, pl.y); ctx.lineTo(pl.x + Math.cos(a) * l * .6, pl.y + Math.sin(a) * l * .35 + 4); ctx.lineTo(pl.x + Math.cos(a + .2) * l, pl.y + Math.sin(a + .2) * l * .5); }
+      ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+    }
   }
   if (W.water.some(vis)) {
     ctx.fillStyle = P.shore || '#e9d6a6'; for (const c of W.water) { circ(c.x, c.y, c.r + 18); ctx.fill(); }

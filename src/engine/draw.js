@@ -228,6 +228,17 @@ function icon(k, x, y, col) {
   if (k === 'glims' || k === 'star') { ctx.fillStyle = col || '#ffd84d'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4 : 9, a = i / 10 * TAU - Math.PI / 2; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
   else if (k === 'gem') { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, -2); ctx.lineTo(0, 9); ctx.lineTo(-6, -2); ctx.closePath(); fs(col || '#ff7ad9'); }
   else if (k === 'berry') { circ(0, 0, 6); fs(col || '#7ff5ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 1.5); ctx.fill(); }
+  else if (k === 'plate') { ctx.beginPath(); ctx.moveTo(-8, -6); ctx.lineTo(6, -8); ctx.lineTo(8, 5); ctx.lineTo(-6, 8); ctx.closePath(); fs(col || '#c7cbd6'); ctx.fillStyle = OL; circ(-4, -3, 1.2); ctx.fill(); circ(4, 4, 1.2); ctx.fill(); }
+  else if (k === 'fuel') { rr(-6, -7, 12, 16, 3); fs(col || '#9be15d'); rr(-3, -10, 6, 4, 1); fs('#8b90a8'); ctx.fillStyle = '#fff'; ctx.fillRect(-3, -2, 2, 7); }
+  else if (k === 'coil') { ctx.lineWidth = 4; ctx.beginPath(); for (let i = 0; i <= 16; i++) { const t = i / 16; ctx.lineTo(-8 + t * 16, Math.sin(t * TAU * 2) * 5); } ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col || '#ff9f43'; ctx.stroke(); }
+  else if (k === 'chip') { ctx.beginPath(); for (let i = -1; i <= 1; i++) { ctx.moveTo(-10, i * 4); ctx.lineTo(10, i * 4); ctx.moveTo(i * 4, -10); ctx.lineTo(i * 4, 10); } ctx.stroke(); rr(-6, -6, 12, 12, 2); fs(col || '#5ec8ff'); }
+  else if (k === 'claw') { ctx.beginPath(); ctx.arc(0, 0, 6, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 6; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = col || '#ff5d5d'; ctx.stroke(); }
+  else if (k === 'boots') { ctx.beginPath(); ctx.moveTo(-6, -9); ctx.lineTo(2, -9); ctx.lineTo(2, 1); ctx.lineTo(9, 3); ctx.lineTo(9, 7); ctx.lineTo(-6, 7); ctx.closePath(); fs(col || '#ffb347'); ctx.beginPath(); ctx.moveTo(-6, 9); ctx.quadraticCurveTo(1, 13, 9, 9); ctx.stroke(); }
+  else if (k === 'lamp') { rr(-5, -2, 10, 10, 2); fs('#8b90a8'); ctx.beginPath(); ctx.moveTo(-8, -2); ctx.lineTo(-4, -10); ctx.lineTo(4, -10); ctx.lineTo(8, -2); ctx.closePath(); fs(col || '#ff9f43'); ctx.fillStyle = '#fff3a0'; circ(0, -5, 2.5); ctx.fill(); }
+  else if (k === 'prism') { ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(8, 6); ctx.lineTo(-8, 6); ctx.closePath(); fs(col || '#c69bff'); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(-3, 4); ctx.stroke(); }
+  else if (k === 'emitter') { circ(0, 0, 8); fs('#8b90a8'); circ(0, 0, 4.5); fs(col || '#7ff5ff'); ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-11, 0); ctx.moveTo(8, 0); ctx.lineTo(11, 0); ctx.moveTo(0, -8); ctx.lineTo(0, -11); ctx.stroke(); }
+  else if (k === 'pearl') { circ(0, 0, 6.5); fs(col || '#eaf6ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 2); ctx.fill(); }
+  else if (k === 'cocoa') { rr(-6, -5, 12, 12, 3); fs(col || '#c98a4b'); ctx.beginPath(); ctx.arc(7, 1, 3.5, -1.2, 1.2); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.moveTo(-2, -8); ctx.quadraticCurveTo(-4, -11, -1, -13); ctx.moveTo(3, -8); ctx.quadraticCurveTo(1, -11, 4, -13); ctx.stroke(); }
   else { circ(0, 0, 7); fs(col || '#c7cbd6'); }
   ctx.restore(); ctx.lineWidth = 3;
 }

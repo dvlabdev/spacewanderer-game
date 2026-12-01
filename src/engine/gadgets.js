@@ -3,10 +3,12 @@
 //  Gadgets carry over between planets (they live in the profile save).
 //  A planet hands one out with game.grantGadget('hopboots'); later
 //  planets can then design puzzles around it.
-//  Add a new gadget here: { name, keyName, key, button, verb, use() }.
+//  Add a new gadget here: { name, keyName, key, button, verb, use() },
+//  plus icon / desc / bix for the Backpack page.
 // =====================================================================
 SW.gadgets.hopboots = {
   name: 'Hop-Boots', key: ' ', keyName: 'Space', button: 'HOP', verb: 'hop',
+  icon: 'boots', desc: "Grob's old Hop-Boots. One big bounce over gorges, gaps and small obstacles.", bix: 'Boing. Sorry. I had to.',
   // Hop ~130 px in the walking direction, over chasms and small obstacles.
   use() {
     if (pl.hop || dlg || G.state !== 'play') return;
@@ -27,6 +29,22 @@ SW.gadgets.hopboots = {
   },
   // Tap-to-walk into a chasm edge hops over it automatically.
   onBlocked() { if (W.col.some(c => c.chasm && dist(pl.x, pl.y, c.x, c.y) < c.r + 30)) this.use(); },
+};
+// The Heat Lamp: warms the spot in front of you. Melts frozen things (see isFrozen / melt in things.js).
+SW.gadgets.heatlamp = {
+  name: 'Heat Lamp', key: 'f', keyName: 'F', button: 'WARM', verb: 'warm',
+  icon: 'lamp', desc: "Granny Floe's old Heat Lamp. Melts ice blocks, frozen crates, frozen switches and frozen friends.", bix: 'Cosy. Point it at the ice, not at me.',
+  use() {
+    if (pl.hop || dlg || G.state !== 'play') return;
+    const fx = pl.x + pl.dx * 50, fy = pl.y + pl.dy * 50;
+    for (let i = 0; i < 10; i++) parts.push({ x: pl.x + pl.dx * 20, y: pl.y - 30, vx: pl.dx * R(120, 220) + R(-40, 40), vy: pl.dy * R(120, 220) + R(-40, 40), life: .5, max: .5, r: 7, c: pick(['#ff9f43', '#ffd84d', '#ffb347']), type: 'fire', g: 0 });
+    tone(180, .35, 'sawtooth', .04, 90);
+    const cands = [...W.props, W.companion, W.rival].filter(o => isFrozen(o));
+    let best = null, bd = 1e9;
+    for (const o of cands) { const d = Math.min(dist(fx, fy, o.x, o.y), dist(pl.x, pl.y, o.x, o.y) + 30); if (d < (o.r || 24) + 80 && d < bd) { bd = d; best = o; } }
+    if (best) return melt(best);
+    floatText(pick(['Toasty!', 'Warm air. Nothing to melt here.', 'Ahh, cosy.']), '#ffb347');
+  },
 };
 const ownedGadgets = () => (profile.gadgets || []).map(id => SW.gadgets[id]).filter(Boolean);
 const hasGadget = id => (profile.gadgets || []).includes(id);

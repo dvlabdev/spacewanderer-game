@@ -19,6 +19,7 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
   - `s.f.<flag>` holds your story flags. Anything JSON-safe works.
   - `s.ch` is the current chapter. `s.t` is time played.
   - `s.f.read_<noteId>`, `s.f.got_<chestId>` and `s.f.seq_<puzzle>` are set by the engine.
+  - `s.f.saw_<id>` is set once you have talked to or examined that NPC or prop. It is set after the talk script runs, so `!s.f.saw_<id>` inside a talk script means "first meeting".
 - `g` is the game API:
 
 | Call | What it does |
@@ -26,6 +27,7 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
 | `g.give(item, n)` / `g.take(item, n)` / `g.has(item, n)` / `g.count(item)` | inventory |
 | `g.say(who, pages)` | start a conversation (`g.self` is the player) |
 | `g.toast(text)`, `g.float(text, color, at)`, `g.sfx(name)`, `g.shake(n)`, `g.burst(at, color)` | feedback |
+| `g.bubble(who, text, color?)` | a speech bubble over someone's head (`g.ai` or `g.player` = Bix on the radio) |
 | `g.npc(id)`, `g.prop(id)`, `g.nearest(pickupId)`, `g.point(spec)`, `g.ship`, `g.player`, `g.companion`, `g.rival` | look things up |
 | `g.setCompanion('lost'/'follow'/'pal'/'home')`, `g.setRival('sleep'/'awake'/'chase'/'home')` | drive the companion and the rival |
 | `g.grantGadget(id)`, `g.hasGadget(id)` | gadgets (kept in the profile) |
@@ -66,11 +68,15 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
 
 | Key | What it is |
 |---|---|
-| `items` | `{ id: { name, icon, col, money?, part?, key? } }`. `money` is the currency (glims). `part` items count for the ship |
+| `items` | `{ id: { name, icon, col, money?, part?, key?, desc?, bix? } }`. `money` is the currency (glims). `part` items count for the ship. `desc` and `bix` (Bix's quip) show in the Backpack. Icons: `star`, `gem`, `berry`, `plate`, `fuel`, `coil`, `chip`, `claw`, `boots` (add more in `icon()` in draw.js) |
 | `hud` | the item ids shown in the inventory bar |
 | `pickups` | `{ id, look, item, n, near, rad, min, stays?, label?(s), onPick?(s, g) }`. `look` names an art entry (`plate`, `gem`, `berrybush`...) |
 | `digs` | spots where a companion with `digs: <glims>` digs up treasure |
-| `ship` | `{ pos, parts: { item: count }, canLaunch?(s) -> blockingText, ready }` |
+| `ship` | `{ pos, parts: { item: count }, canLaunch?(s) -> blockingText, ready, memory?: { title, text }, slots?: { item: [x, y] } }`. `memory` is the file Bix gets back on this planet (Ship page). `slots` moves a part's marker on the ship drawing |
+| `journal` | `[{ id, kind: 'lumen' \| 'clue', by, title, text, when(s, g) }]`. Journal entries; each unlocks when `when` turns true and is announced with a toast. `by` is an NPC id, the rival's id, `'bix'` or `'self'` (sets the portrait) |
+| `barks` | `{ npcId: ['line', ...] }`. Short lines a local says in a speech bubble when you walk past |
+| `repairs` | ship systems fixed here: `{ hull: { parts: { scrap: 3 }, fix: { crystal: 2 }, patchText, fixText } }`. A quick patch needs the parts; a proper fix also spends `fix`. See Ship systems below |
+| `reach` | what the ship needs to fly here: `{ shields: 1 }` (system: minimum level) |
 | `npcs` | `{ id, name, pos, look: { col, acc, kid }, style?, wander?: { at, r }, shop? }` |
 | `companion` | `{ id, name, style, look, pos, mode, digs?, onTouch(s, g, c) }` |
 | `rival` | `{ id, name, style, home, mode, chase: { speed, penalty, timeout, safe: [{ at, r, why, when? }], onEnd(why, s, g) } }` |
@@ -89,6 +95,12 @@ When a player finishes planet N, the end screen offers "fly on" to planet N+1. G
 | `sign` | `art`, `solid?` | A landmark you examine. Its text is `talk[id]` |
 | `cover` | `r?` | Tall grass. Drones can't see you inside it |
 | `pad` | `name: 'Launch pad: <place>'` | Found when you walk near it. Then E travels between found pads |
+
+| `iceblock` | `r?`, `inside` (icon), `gives`, `found`, `frozenText` | A block of ice. Solid until melted with the Heat Lamp, then gives its loot |
+
+**Frozen things.** Any prop, the companion or the rival can have `frozen: true` (or `frozen: s => bool`). While frozen it can't be used or pushed. The Heat Lamp (F / WARM, or E next to it) melts it for good (flag `melt_<id>`) and runs `onMelt(s, g, o)`. Without the lamp, Bix says `frozenText`.
+
+**Ice** (layout key): `ice: [{ at, blobs: [[dx, dy, r]], thin?, floes?: [[dx, dy, r]] }]`. On ice you and pushed crates keep sliding (crates slide along one axis until they hit something). Thin ice cracks if you stay on it for 1.4 s (a hop landing adds a thud); falling through puts you back on safe ground minus `thinPenalty` glims (default 2) and calls `onFall(s, g)`. Floes are safe snow islands. Plates can be `heavy: true` (only crates press them). Chests can have `onOpen(s, g)`. `g.saga(key, value)` keeps a flag across planets.
 
 To add a kind: `SW.kinds.<name> = { verb, reach, canInteract?(o), passive?, init?(o), update?(o, dt), interact?(o), draw(o) }`. Use it in at least three places.
 
@@ -142,4 +154,13 @@ How to write it:
 
 **UI module.** Journal, Backpack, hand-drawn Map, Ship screen, virtual stick on touch, speech bubbles.
 
-**Ship systems.** Hull, engine, navigation, shields and life support, each broken, patched or upgraded. Each planet needs one system to reach.
+## Ship systems
+
+`src/engine/ship.js` keeps the ship's board: **hull, engine, nav, shields, life** (life support). Each is 0 broken, 1 patched, 2 fixed or 3 upgraded, and carries over between planets in the profile. The game starts with life support patched and everything else broken.
+
+- **Repairs.** A planet's `repairs` say which systems you can repair there and with what. At the ship, Bix offers each one as a **quick patch** (the parts only: it works, with a funny quirk) or a **proper fix** (parts plus the `fix` extras: level 2, quirk gone). A patch can be upgraded to a fix later. Parts stay in the inventory, so `g.missing()` keeps working.
+- **Leaving.** You can launch once every system in `repairs` is at least patched and the next planet's `reach` is met. So a planet must repair whatever the next one's `reach` asks for, or the route dead-ends. Main-route planets ask for level 1 only; level 2 is for optional detours.
+- **Story hooks.** `SW.shipSystems.report()` gives a one-line status for launch talk, `SW.shipSystems.grant(id, level)` raises a system as a reward, and `SW.shipSystems.set(id, level)` sets it outright (dev tools, a new crash).
+- **For the UI.** `list()` (systems with state, Bix's note and repair options), `repair(id, 'patch' | 'fix')`, `routes()` (planets and whether each is reachable), `ready()` and `blocking()`.
+
+The next ship idea: each planet repairs one system the next planet needs (shields for a storm planet, navigation for a far one).

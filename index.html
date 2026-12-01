@@ -95,6 +95,9 @@ const SFX = {
   zap: () => { tone(220, .15, 'square', .05, 160); noise(.4, .4, 2500); },
   hop: () => tone(300, .25, 'sine', .15, 900),
   land: () => tone(160, .1, 'sine', .15),
+  melt: () => { noise(.6, .25, 3000); tone(600, .4, 'sine', .08, 1200); },
+  crack: () => { noise(.12, .35, 4000); tone(1400, .05, 'square', .03, 700); },
+  splash: () => { noise(.8, .5, 900); tone(500, .3, 'sine', .12, 120); },
 };
 const snd = k => SFX[k] && SFX[k]();
 
@@ -328,6 +331,17 @@ function icon(k, x, y, col) {
   if (k === 'glims' || k === 'star') { ctx.fillStyle = col || '#ffd84d'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4 : 9, a = i / 10 * TAU - Math.PI / 2; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
   else if (k === 'gem') { ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, -2); ctx.lineTo(0, 9); ctx.lineTo(-6, -2); ctx.closePath(); fs(col || '#ff7ad9'); }
   else if (k === 'berry') { circ(0, 0, 6); fs(col || '#7ff5ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 1.5); ctx.fill(); }
+  else if (k === 'plate') { ctx.beginPath(); ctx.moveTo(-8, -6); ctx.lineTo(6, -8); ctx.lineTo(8, 5); ctx.lineTo(-6, 8); ctx.closePath(); fs(col || '#c7cbd6'); ctx.fillStyle = OL; circ(-4, -3, 1.2); ctx.fill(); circ(4, 4, 1.2); ctx.fill(); }
+  else if (k === 'fuel') { rr(-6, -7, 12, 16, 3); fs(col || '#9be15d'); rr(-3, -10, 6, 4, 1); fs('#8b90a8'); ctx.fillStyle = '#fff'; ctx.fillRect(-3, -2, 2, 7); }
+  else if (k === 'coil') { ctx.lineWidth = 4; ctx.beginPath(); for (let i = 0; i <= 16; i++) { const t = i / 16; ctx.lineTo(-8 + t * 16, Math.sin(t * TAU * 2) * 5); } ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col || '#ff9f43'; ctx.stroke(); }
+  else if (k === 'chip') { ctx.beginPath(); for (let i = -1; i <= 1; i++) { ctx.moveTo(-10, i * 4); ctx.lineTo(10, i * 4); ctx.moveTo(i * 4, -10); ctx.lineTo(i * 4, 10); } ctx.stroke(); rr(-6, -6, 12, 12, 2); fs(col || '#5ec8ff'); }
+  else if (k === 'claw') { ctx.beginPath(); ctx.arc(0, 0, 6, Math.PI * .1, Math.PI * .9, true); ctx.lineWidth = 6; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = col || '#ff5d5d'; ctx.stroke(); }
+  else if (k === 'boots') { ctx.beginPath(); ctx.moveTo(-6, -9); ctx.lineTo(2, -9); ctx.lineTo(2, 1); ctx.lineTo(9, 3); ctx.lineTo(9, 7); ctx.lineTo(-6, 7); ctx.closePath(); fs(col || '#ffb347'); ctx.beginPath(); ctx.moveTo(-6, 9); ctx.quadraticCurveTo(1, 13, 9, 9); ctx.stroke(); }
+  else if (k === 'lamp') { rr(-5, -2, 10, 10, 2); fs('#8b90a8'); ctx.beginPath(); ctx.moveTo(-8, -2); ctx.lineTo(-4, -10); ctx.lineTo(4, -10); ctx.lineTo(8, -2); ctx.closePath(); fs(col || '#ff9f43'); ctx.fillStyle = '#fff3a0'; circ(0, -5, 2.5); ctx.fill(); }
+  else if (k === 'prism') { ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(8, 6); ctx.lineTo(-8, 6); ctx.closePath(); fs(col || '#c69bff'); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(-3, 4); ctx.stroke(); }
+  else if (k === 'emitter') { circ(0, 0, 8); fs('#8b90a8'); circ(0, 0, 4.5); fs(col || '#7ff5ff'); ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(-11, 0); ctx.moveTo(8, 0); ctx.lineTo(11, 0); ctx.moveTo(0, -8); ctx.lineTo(0, -11); ctx.stroke(); }
+  else if (k === 'pearl') { circ(0, 0, 6.5); fs(col || '#eaf6ff'); ctx.fillStyle = '#fff'; circ(-2, -2, 2); ctx.fill(); }
+  else if (k === 'cocoa') { rr(-6, -5, 12, 12, 3); fs(col || '#c98a4b'); ctx.beginPath(); ctx.arc(7, 1, 3.5, -1.2, 1.2); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.moveTo(-2, -8); ctx.quadraticCurveTo(-4, -11, -1, -13); ctx.moveTo(3, -8); ctx.quadraticCurveTo(1, -11, 4, -13); ctx.stroke(); }
   else { circ(0, 0, 7); fs(col || '#c7cbd6'); }
   ctx.restore(); ctx.lineWidth = 3;
 }
@@ -366,7 +380,7 @@ function at(spec) {
 
 function buildWorld(P) {
   seedRng(P.seed || 1);
-  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
+  W = { P, w: P.size.w, h: P.size.h, pt: {}, paths: [], water: [], pads: [], chasms: [], ice: [], floes: [], holes: [], fences: [], decor: [], col: [], tufts: [], blobs: [], items: [], digs: [], npcs: [], props: [], patrols: [], fx: [] };
   for (const k in P.points) W.pt[k] = { ...P.points[k] };
 
   // ---- paths (quadratic curves sampled into points)
@@ -383,6 +397,13 @@ function buildWorld(P) {
     for (const [dx, dy] of w.pads || []) W.pads.push({ x: c.x + dx, y: c.y + dy });
   }
   for (const ch of P.chasms || []) { const c = at(ch.at); W.chasms.push({ ...ch, x: c.x, y: c.y }); }
+  // ---- ice sheets (blobs of circles). Slippery: you and pushed crates keep sliding.
+  //      thin: true = it cracks if you stay on it too long; floes are safe snow islands inside it.
+  for (const s of P.ice || []) {
+    const c = at(s.at);
+    for (const [dx, dy, r] of s.blobs) W.ice.push({ x: c.x + dx, y: c.y + dy, r, thin: !!s.thin, sheet: s });
+    for (const [dx, dy, r] of s.floes || []) W.floes.push({ x: c.x + dx, y: c.y + dy, r });
+  }
   // ---- fences: rings of posts with one gap (closed by a 'gate' prop). gate: point name the gap faces
   for (const fd of P.fences || []) {
     const c = at(fd.at), g = at(fd.gate), f = { ...fd, x: c.x, y: c.y, ga: Math.atan2(g.y - c.y, g.x - c.x), gw: (fd.gap || 70) / 2 / fd.r };
@@ -421,7 +442,7 @@ function buildWorld(P) {
   }
   for (let i = 0; i < 10; i++) W.blobs.push({ x: R(0, W.w), y: R(0, W.h), r: R(120, 220), reg: { ground: P.base.ground2 || P.base.ground, edge: P.base.ground2 || P.base.ground } });
   for (let i = 0; i < (P.tufts || 1400); i++) {
-    const x = R(0, W.w), y = R(0, W.h); if (inWater(x, y, 25) || nearPath(x, y, 30) || nearChasm(x, y, 45)) continue;
+    const x = R(0, W.w), y = R(0, W.h); if (inWater(x, y, 25) || nearPath(x, y, 30) || nearChasm(x, y, 45) || onIceSheet(x, y, 20)) continue;
     const reg = regionAt(x, y);
     W.tufts.push({ x, y, k: rnd() < (reg.flowers ?? .3) ? 1 : 0, g: reg.tuft || '#6fb04f', c: spick(P.flowers || ['#fff2a8', '#ffb3d1', '#ffffff', '#c9b6ff']) });
   }
@@ -459,6 +480,13 @@ function addDecor(type, x, y, r, extra = {}) {
   const k = extra.k ?? art.k ?? .6; if (k > 0) W.col.push({ x, y: y - (art.colY || 0) * r, r: r * k });
   return d;
 }
+// What is under (x, y)? 'thin' | 'ice' | null. Floes are safe snow, even inside thin ice.
+function iceAt(x, y) {
+  if (!W.ice.length || W.floes.some(f => dist(x, y, f.x, f.y) < f.r)) return null;
+  let k = null; for (const c of W.ice) if (Math.abs(x - c.x) < c.r && dist(x, y, c.x, c.y) < c.r) { if (c.thin) return 'thin'; k = 'ice'; }
+  return k;
+}
+const onIceSheet = (x, y, m = 0) => W.ice.some(c => dist(x, y, c.x, c.y) < c.r + m);
 function regionAt(x, y) { for (const reg of W.P.regions || []) { const c = at(reg.at); if (dist(x, y, c.x, c.y) < reg.r) return reg; } return W.P.base; }
 function inWater(x, y, m = 0) { return W.water.some(c => dist(x, y, c.x, c.y) < c.r + m); }
 function nearChasm(x, y, m) { return W.chasms.some(c => Math.abs(dist(x, y, c.x, c.y) - c.r) < m); }
@@ -466,7 +494,7 @@ function insideChasm(x, y, ch = W.chasms[0], m = 0) { return ch && dist(x, y, ch
 function nearPath(x, y, d) { for (const ps of W.paths) for (const p of ps) if (Math.abs(p.x - x) < d && Math.abs(p.y - y) < d && dist(p.x, p.y, x, y) < d) return true; return false; }
 function isFree(x, y, r, gap = 10) {
   if (x < 30 || y < 30 || x > W.w - 30 || y > W.h - 30) return false;
-  if (nearPath(x, y, r + 40) || inWater(x, y, r + 30)) return false;
+  if (nearPath(x, y, r + 40) || inWater(x, y, r + 30) || onIceSheet(x, y, r + 30)) return false;
   for (const ch of W.chasms) if (dist(x, y, ch.x, ch.y) < ch.r + 60 + r) return false;
   for (const [p, c] of W.P.clear || []) { const q = at(p); if (dist(x, y, q.x, q.y) < c + r) return false; }
   for (const f of W.fences) if (dist(x, y, f.x, f.y) < f.r + 50 + r) return false;
@@ -518,6 +546,28 @@ function drawGround(x0, y0, x1, y1) {
     ctx.lineWidth = 26; ctx.strokeStyle = '#1d1633'; ctx.beginPath(); ctx.arc(ch.x, ch.y + 14, ch.r, 0, TAU); ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = OL; circ(ch.x, ch.y, ch.r - 33); ctx.stroke(); circ(ch.x, ch.y, ch.r + 33); ctx.stroke();
     if (ch.entry) for (const r of [ch.r + 52, ch.r - 52]) { const q = at({ at: { x: ch.x, y: ch.y }, r, toward: ch.entry }); ctx.fillStyle = 'rgba(255,216,77,.55)'; ell(q.x, q.y, 22, 10); ctx.fill(); ctx.stroke(); }
+  }
+  if (W.ice.some(vis)) { // ice: a pale rim, the sheet, streaks; thin ice is darker with dark patches; floes are snow
+    for (const [thin, rim, top] of [[false, '#cfe6f7', '#bfe6fb'], [true, '#b7d6ee', '#8fc4e6']]) {
+      const L = W.ice.filter(c => c.thin === thin); if (!L.length) continue;
+      ctx.fillStyle = rim; for (const c of L) { circ(c.x, c.y, c.r + 10); ctx.fill(); }
+      ctx.fillStyle = OL; ctx.globalAlpha = .55; for (const c of L) { circ(c.x, c.y + 3, c.r + 3); ctx.fill(); } ctx.globalAlpha = 1;
+      ctx.fillStyle = top; for (const c of L) { circ(c.x, c.y, c.r); ctx.fill(); }
+      ctx.save(); ctx.beginPath(); for (const c of L) { ctx.moveTo(c.x + c.r, c.y); ctx.arc(c.x, c.y, c.r, 0, TAU); } ctx.clip();
+      if (thin) { ctx.fillStyle = 'rgba(40,90,140,.22)'; for (const c of L) for (let i = 0; i < 4; i++) { const a = i * 2.3 + c.x, d = c.r * (.25 + (i * .17) % .5); ell(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d * .7, 26 + i * 7, 11 + i * 3); ctx.fill(); } }
+      ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4;
+      for (const c of L) for (let i = 0; i < 3; i++) { const ox = c.x - c.r * .5 + i * c.r * .35, oy = c.y - c.r * .3 + ((i * 37) % 50); ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + 40, oy - 14); ctx.stroke(); }
+      if (thin) { ctx.strokeStyle = 'rgba(43,35,64,.25)'; ctx.lineWidth = 1.5; for (const c of L) { ctx.beginPath(); for (let i = 0; i < 5; i++) { const a = i * 1.9 + c.y, x = c.x + Math.cos(a) * c.r * .5, y = c.y + Math.sin(a) * c.r * .4; ctx.moveTo(x, y); ctx.lineTo(x + 18, y + 9); ctx.lineTo(x + 30, y + 3); } ctx.stroke(); } }
+      ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+    }
+    for (const f of W.floes) { if (!vis(f)) continue; ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(f.x, f.y + 6, f.r + 2, f.r * .8 + 2); ctx.fill(); ell(f.x, f.y, f.r, f.r * .8); fs('#f4f9ff'); ctx.fillStyle = '#ffffff'; ell(f.x - f.r * .2, f.y - f.r * .2, f.r * .5, f.r * .3); ctx.fill(); }
+    // holes you fell through (they freeze over again), and cracks under your boots
+    for (const h of W.holes) { const k = clamp(h.t / 3, 0, 1); ctx.globalAlpha = k; ell(h.x, h.y, 34, 16); fs('#2a5d8a'); ctx.globalAlpha = 1; }
+    if (pl.thinT > .05 && !pl.hidden) {
+      const k = clamp(pl.thinT / THIN_TIME, 0, 1); ctx.strokeStyle = 'rgba(30,50,90,.8)'; ctx.lineWidth = 2 + k * 2; ctx.beginPath();
+      for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + .4, l = 10 + k * 46; ctx.moveTo(pl.x, pl.y); ctx.lineTo(pl.x + Math.cos(a) * l * .6, pl.y + Math.sin(a) * l * .35 + 4); ctx.lineTo(pl.x + Math.cos(a + .2) * l, pl.y + Math.sin(a + .2) * l * .5); }
+      ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+    }
   }
   if (W.water.some(vis)) {
     ctx.fillStyle = P.shore || '#e9d6a6'; for (const c of W.water) { circ(c.x, c.y, c.r + 18); ctx.fill(); }
@@ -637,10 +687,11 @@ function drawDialog() {
 
 // ===== src/engine/hud.js =====
 // =====================================================================
-//  HUD: inventory, quest log, objective banner, buttons, toasts,
-//  chapter banner and the map. Everything is drawn on the canvas.
+//  HUD: inventory, quest log, objective banner, buttons, toasts and
+//  the chapter banner. Everything is drawn on the canvas.
+//  The book (Journal, Backpack, Map, Ship) lives in ui.js.
 // =====================================================================
-let uiRects = [], logOpen = null, showMap = false, chapT = 0;
+let uiRects = [], logOpen = null, chapT = 0;
 const toasts = [];
 function toast(t) { toasts.push({ t, life: 3.2 }); }
 function btn(x, y, t, f, w = 38) { panel(x, y, w, 38); font(18, 'normal'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = OL; ctx.fillText(t, x + w / 2, y + 21); uiRects.push({ x, y, w, h: 38, f }); }
@@ -684,51 +735,482 @@ function drawHUD() {
     const g = goal(); font(sm ? 14 : 16); const t = '➤ ' + g.t, tw = Math.min(VW - 24, ctx.measureText(t).width + 28);
     panel(VW / 2 - tw / 2, VH - (sm ? 74 : 82), tw, 34, 'rgba(43,35,64,.85)'); ctx.fillStyle = '#ffd84d'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, VH - (sm ? 57 : 65), VW - 40);
     const gk = ownedGadgets().map(gd => `${gd.keyName}: ${gd.verb}`).join(' · ');
-    const hint = isTouch ? 'Tap to walk (far = run) · tap things to use them' : `WASD: move · Shift: run · E: use${gk ? ' · ' + gk : ''} · H: hint · M: map · Q: quests`;
+    const hint = isTouch ? 'Drag to walk · tap to go there or use things' : `WASD: move · Shift: run · E: use${gk ? ' · ' + gk : ''} · H: hint · Tab: book (J B M P)`;
     outlined(hint, VW / 2, VH - (sm ? 26 : 30), 13, '#ffffff', 'center');
   }
   // buttons
   if (G.state === 'play') {
-    btn(12, 60, '🗺', () => { showMap = !showMap; });
-    btn(58, 60, muted ? '🔇' : '🔊', () => { muted = !muted; });
-    btn(104, 60, hintCD > 0 ? String(Math.ceil(hintCD)) : '💡', askHint);
-    btn(150, 60, '🧭', toggleAssist); if (profile.assist) { ctx.strokeStyle = '#7dde7d'; ctx.lineWidth = 3; rr(150, 60, 38, 38, 14); ctx.stroke(); ctx.strokeStyle = OL; }
+    // the book: one button on phones (pages are bookmarks inside), one per page on bigger screens
+    let bx = 12; for (const b of sm ? BOOK.slice(0, 1) : BOOK) { btn(bx, 60, b.icon, () => openBook(b.id)); if (b.id === 'journal' && journalEntries().length > (S.jRead || 0)) { circ(bx + 34, 64, 6); fs('#ff5d5d'); } bx += 46; }
+    bx += 8; btn(bx, 60, muted ? '🔇' : '🔊', () => { muted = !muted; });
+    btn(bx + 46, 60, hintCD > 0 ? String(Math.ceil(hintCD)) : '💡', askHint);
+    btn(bx + 92, 60, '🧭', toggleAssist); if (profile.assist) { ctx.strokeStyle = '#7dde7d'; ctx.lineWidth = 3; rr(bx + 92, 60, 38, 38, 14); ctx.stroke(); ctx.strokeStyle = OL; }
     if (isTouch) ownedGadgets().forEach((gd, i) => { const s = 64, x = VW - s - 16, y = VH - s - 100 - i * (s + 12); panel(x, y, s, s, '#ffd84d'); outlined(gd.button, x + s / 2, y + s / 2 + 1, 16, '#fff', 'center'); uiRects.push({ x, y, w: s, h: s, f: () => gd.use() }); });
   }
-  // toasts + chapter banner
-  let ty = 110; for (const t of toasts) { ctx.globalAlpha = clamp(t.life * 2, 0, 1); outlined(t.t, VW / 2, ty, 22, '#ffd84d', 'center'); ty += 34; } ctx.globalAlpha = 1;
+  drawStick();
+  drawToasts();
+}
+// toasts + chapter banner (also shown over the book)
+function drawToasts(ty = 110) {
+  const P = W.P; for (const t of toasts) { ctx.globalAlpha = clamp(t.life * 2, 0, 1); outlined(t.t, VW / 2, ty, 22, '#ffd84d', 'center'); ty += 34; } ctx.globalAlpha = 1;
   if (chapT > 0) {
     ctx.globalAlpha = clamp(Math.min(chapT, 3.5 - chapT) * 2.5, 0, 1);
     ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, VH * .36, VW, 96);
     outlined(`CHAPTER ${S.ch}`, VW / 2, VH * .36 + 28, 16, '#bfe3ff', 'center');
     outlined(P.chapters[S.ch - 1].title, VW / 2, VH * .36 + 62, Math.min(36, VW / 14), '#ffd84d', 'center'); ctx.globalAlpha = 1;
   }
-  if (showMap) drawMap();
 }
-function drawMap() {
-  const P = W.P, s = Math.min((VW - 40) / W.w, (VH - 140) / W.h), mw = W.w * s, mh = W.h * s, mx = (VW - mw) / 2, my = (VH - mh) / 2 + 10;
-  ctx.fillStyle = 'rgba(20,15,43,.55)'; ctx.fillRect(0, 0, VW, VH);
-  panel(mx - 10, my - 44, mw + 20, mh + 72, '#fff4dc');
-  outlined(`Map of ${P.name}`, VW / 2, my - 22, 18, '#ffd84d', 'center');
-  ctx.save(); rr(mx, my, mw, mh, 8); ctx.clip();
-  ctx.fillStyle = P.base.ground; ctx.fillRect(mx, my, mw, mh);
-  for (const b of W.blobs) { ctx.fillStyle = b.reg.ground; circ(mx + b.x * s, my + b.y * s, b.r * s); ctx.fill(); }
-  ctx.strokeStyle = (P.pathColors || [, '#ead29c'])[1]; ctx.lineWidth = Math.max(3, 40 * s);
-  for (const ps of W.paths) { ctx.beginPath(); ps.forEach((p, i) => i ? ctx.lineTo(mx + p.x * s, my + p.y * s) : ctx.moveTo(mx + p.x * s, my + p.y * s)); ctx.stroke(); }
-  ctx.fillStyle = '#5cc8e8'; for (const c of W.water) { circ(mx + c.x * s, my + c.y * s, c.r * s); ctx.fill(); }
-  ctx.strokeStyle = '#3d2f63'; ctx.lineWidth = Math.max(3, 60 * s); for (const ch of W.chasms) { circ(mx + ch.x * s, my + ch.y * s, ch.r * s); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(43,35,64,.25)'; for (const d of W.decor) { circ(mx + d.x * s, my + d.y * s, Math.max(1.2, d.r * s * .7)); ctx.fill(); }
-  for (const o of W.props) if (o.kind === 'pad' && S.f['pad_' + o.id]) { circ(mx + o.x * s, my + o.y * s, 5); fs('#7ff5ff'); }
-  // fog: the map fills in as you explore (soft blobs over unseen cells)
-  ctx.fillStyle = '#e8dcc0'; const cs = SEEN * s;
-  for (let i = 0; i < W.seen.length; i++) if (!W.seen[i]) { const x = i % W.seenW, y = i / W.seenW | 0; circ(mx + (x + .5) * cs, my + (y + .5) * cs, cs * .85); ctx.fill(); }
-  ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3; rr(mx, my, mw, mh, 8); ctx.stroke();
-  const seenAt = q => W.seen[(q.y / SEEN | 0) * W.seenW + (q.x / SEEN | 0)];
-  for (const [t, p] of P.mapLabels || []) { const q = at(p); outlined(seenAt(q) ? t : '?', mx + q.x * s, my + q.y * s, 13, seenAt(q) ? '#fff' : '#bfa98a', 'center'); }
-  const g = goal(); if (g.o && (profile.assist || hintT > 0)) { const p = .5 + Math.sin(T * 6) * .5; circ(mx + g.o.x * s, my + g.o.y * s, 5 + p * 3); fs('#ffd84d'); }
-  else if (g.o) { ctx.strokeStyle = 'rgba(214,69,69,.6)'; ctx.setLineDash([6, 5]); circ(mx + g.o.x * s + 18 * s * Math.sin(g.o.x), my + g.o.y * s + 18 * s * Math.cos(g.o.y), 260 * s); ctx.stroke(); ctx.setLineDash([]); ctx.strokeStyle = OL; }
-  circ(mx + pl.x * s, my + pl.y * s, 6); fs('#ff5d5d');
-  font(12, 'normal'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.fillText('● you    ● launch pad    ◌ somewhere around here    (M or tap to close)', VW / 2, my + mh + 16);
+
+// ===== src/engine/ui.js =====
+// =====================================================================
+//  UI module: the book (Journal, Backpack, Map, Ship), the touch stick
+//  and the speech bubbles over characters. All drawn on the canvas.
+//
+//  Open the book with Tab, or straight to a page with J, B (or I), M, P.
+//  While it is open the world is paused. 1-4 or left/right turn pages.
+//
+//  Planets feed it with plain data (all optional):
+//    items[k].desc, items[k].bix   Backpack text (bix = what Bix thinks of it)
+//    journal: [{ id, kind: 'lumen' | 'clue', title, text, by, when(s, g) }]
+//    barks: { npcId: ['line', ...] }   bubbles when you walk past someone
+//    ship.memory: { title, text }      the memory file this planet gives back to Bix
+//  Gadgets can have desc / bix / icon too (see gadgets.js).
+//  A ship systems board can plug in later as SW.shipSystems.draw(x, y, w, h).
+// =====================================================================
+const BOOK = [
+  { id: 'journal', label: 'Journal', icon: '📖', key: 'j' },
+  { id: 'backpack', label: 'Backpack', icon: '🎒', key: 'b' },
+  { id: 'map', label: 'Map', icon: '🗺', key: 'm' },
+  { id: 'ship', label: 'Ship', icon: '🚀', key: 'p' },
+];
+const HAND = "'Segoe Print','Bradley Hand','Comic Sans MS','Chalkboard SE',cursive";
+const INK = '#5a4030', PAPER = '#fbf1da';
+let book = null;                    // id of the open page, or null
+const bookScroll = {};              // scroll offset per scrollable column
+let scrollAreas = [], bagSel = 0, mapCache = null, jCheckT = 0, bookDrag = null;
+
+function openBook(id = book || 'journal') { if (dlg || G.state !== 'play') return; book = id; moveT = pend = null; stickReset(); snd('blip'); if (id === 'journal') S.jRead = journalEntries().length; }
+function closeBook() { book = null; }
+function toggleBook(id) { if (book === id) closeBook(); else openBook(id); }
+function turnPage(d) { const i = BOOK.findIndex(b => b.id === book); openBook(BOOK[(i + d + BOOK.length) % BOOK.length].id); }
+// Keys while the book is open. Returns nothing; the game ignores other keys.
+function bookKey(k) {
+  if (k === 'escape' || k === 'tab' || k === 'e' || k === 'enter') return closeBook();
+  const tab = BOOK.find(b => b.key === k || (k === 'i' && b.id === 'backpack')); if (tab) return toggleBook(tab.id);
+  if (/^[1-4]$/.test(k)) return openBook(BOOK[+k - 1].id);
+  if (k === 'arrowright' || k === 'd') return book === 'backpack' ? (bagSel++, snd('blip')) : turnPage(1);
+  if (k === 'arrowleft' || k === 'a') return book === 'backpack' ? (bagSel--, snd('blip')) : turnPage(-1);
+  if (k === 'arrowdown' || k === 's') { if (book === 'backpack') bagSel += 4; else for (const a of scrollAreas) bookScroll[a.sk] = (bookScroll[a.sk] || 0) + 60; }
+  if (k === 'arrowup' || k === 'w') { if (book === 'backpack') bagSel -= 4; else for (const a of scrollAreas) bookScroll[a.sk] = (bookScroll[a.sk] || 0) - 60; }
+}
+
+// ---------------------------------------------------------------- layout helpers
+// A column is a list of blocks { h(w) -> height, d(x, y, w) }. It clips and scrolls.
+function column(x, y, w, h, blocks, sk) {
+  const hs = blocks.map(b => b.h(w)), total = hs.reduce((a, b) => a + b, 0), max = Math.max(0, total - h);
+  bookScroll[sk] = clamp(bookScroll[sk] || 0, 0, max);
+  ctx.save(); ctx.beginPath(); ctx.rect(x - 6, y, w + 12, h); ctx.clip();
+  let cy = y - bookScroll[sk];
+  blocks.forEach((b, i) => { if (cy + hs[i] > y - 2 && cy < y + h) b.d(x, cy, w); cy += hs[i]; });
+  ctx.restore();
+  if (max > 0) { // scroll bar, plus fade hints
+    const th = Math.max(30, h * h / total), ty = y + (h - th) * bookScroll[sk] / max;
+    ctx.fillStyle = 'rgba(90,64,48,.15)'; rr(x + w + 2, y, 6, h, 3); ctx.fill(); ctx.fillStyle = 'rgba(90,64,48,.5)'; rr(x + w + 2, ty, 6, th, 3); ctx.fill();
+    scrollAreas.push({ x, y, w, h, sk });
+  }
+}
+const gap = n => ({ h: () => n, d() {} });
+function textBlock(t, o = {}) {
+  const sz = o.size || 15, lh = sz + 6, ind = o.indent || 0;
+  const lines = w => { font(sz, o.bold ? 'bold' : 'normal'); if (o.hand) ctx.font = `${o.bold ? 'bold ' : ''}${sz + 1}px ${HAND}`; return wrap(t, w - ind); };
+  return { h: w => lines(w).length * lh + (o.after ?? 4), d(x, y, w) {
+    const L = lines(w); ctx.fillStyle = o.col || INK; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    L.forEach((l, i) => ctx.fillText(l, x + ind, y + i * lh));
+  } };
+}
+function headBlock(t, col = '#d64545') { return { h: () => 34, d(x, y, w) {
+  ctx.font = `bold 19px ${HAND}`; ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y + 16);
+  const tw = Math.min(w, ctx.measureText(t).width + 10); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y + 28); for (let i = 0; i <= 12; i++) ctx.lineTo(x + tw * i / 12, y + 28 + Math.sin(i * 2.3) * 1.2); ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+} }; }
+function check(x, y, done, sz = 14) { ctx.lineWidth = 2; ctx.strokeStyle = INK; rr(x, y, sz, sz, 3); fs(done ? '#7dde7d' : '#fff'); if (done) { ctx.beginPath(); ctx.moveTo(x + 3, y + sz / 2); ctx.lineTo(x + sz * .42, y + sz - 3); ctx.lineTo(x + sz - 2, y + 2); ctx.stroke(); } ctx.strokeStyle = OL; ctx.lineWidth = 3; }
+function bigIcon(k, x, y, col, s) { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); icon(k, 0, 0, col); ctx.restore(); ctx.lineWidth = 3; }
+
+// ---------------------------------------------------------------- the book frame
+function drawBook() {
+  const sm = VW < 640, bw = Math.min(VW - 16, 900), bh = Math.min(VH - (sm ? 58 : 76), 600), bx = (VW - bw) / 2, by = VH - bh - 8;
+  scrollAreas = [];
+  ctx.fillStyle = 'rgba(20,15,43,.6)'; ctx.fillRect(0, 0, VW, VH);
+  // bookmark tabs sticking out of the top
+  const tw = Math.min(150, (bw - 70) / BOOK.length);
+  BOOK.forEach((b, i) => {
+    const x = bx + 14 + i * (tw + 4), on = b.id === book, h = on ? 46 : 38, y = by - h + 10;
+    ctx.lineWidth = 3; rr(x, y, tw, h, 12); fs(on ? PAPER : ['#ffd84d', '#ff9ae6', '#7fd3ff', '#9be15d'][i]);
+    font(sm ? 18 : 15); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(sm || tw < 110 ? b.icon : `${b.icon} ${b.label}`, x + tw / 2, y + 20);
+    if (b.id === 'journal' && journalEntries().length > (S.jRead || 0)) { circ(x + tw - 8, y + 6, 7); fs('#ff5d5d'); }
+    uiRects.push({ x, y, w: tw, h, f: () => openBook(b.id) });
+  });
+  panel(bx, by, bw, bh, PAPER);
+  // close button
+  const cx = bx + bw - 44; ctx.lineWidth = 3; rr(cx, by - 32, 36, 36, 12); fs('#ff6b6b'); outlined('✕', cx + 18, by - 13, 18, '#fff', 'center');
+  uiRects.push({ x: cx, y: by - 32, w: 36, h: 36, f: closeBook });
+  const c = { x: bx + 18, y: by + 14, w: bw - 36, h: bh - 40 };
+  ({ journal: drawJournal, backpack: drawBackpack, map: drawMapPage, ship: drawShipPage })[book](c, sm);
+  font(12, 'normal'); ctx.fillStyle = 'rgba(90,64,48,.6)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (!toasts.length) ctx.fillText(isTouch ? 'Tap a bookmark to turn the page · ✕ to close' : 'Tab / Esc: close · 1-4 or ←/→: turn page · J B M P: jump to a page', VW / 2, by + bh - 13);
+  uiRects.push({ x: bx, y: by, w: bw, h: bh, f() {} }); // taps on the paper don't fall through to the world
+}
+// Two columns on wide screens; one scrolling column on narrow ones.
+function twoCols(c, sm, left, right, key) {
+  if (sm || c.w < 600) return column(c.x, c.y, c.w - 12, c.h, [...left, gap(10), ...right], key);
+  const lw = Math.floor(c.w * .48);
+  column(c.x, c.y, lw - 12, c.h, left, key + 'L');
+  ctx.strokeStyle = 'rgba(90,64,48,.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(c.x + lw + 4, c.y + 6); ctx.lineTo(c.x + lw + 4, c.y + c.h - 6); ctx.stroke(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  column(c.x + lw + 22, c.y, c.w - lw - 34, c.h, right, key + 'R');
+}
+
+// ---------------------------------------------------------------- Journal
+function whoBy(id) { if (!id || id === 'bix') return AI; if (id === 'self') return SELF; return (W.rival && W.rival.id === id && W.rival) || W.npcs.find(n => n.id === id) || AI; }
+const journalEntries = () => (W && W.P.journal || []).filter(e => e.when(S, game));
+function entryBlock(e) {
+  const who = whoBy(e.by), t = textBlock(e.text, { indent: 52, size: 14, after: 0 }), tt = textBlock(e.title, { indent: 52, size: 15, bold: true, after: 2 });
+  return { h: w => Math.max(52, tt.h(w) + t.h(w)) + 12, d(x, y, w) { drawPortrait(who, x + 21, y + 22, 42); tt.d(x, y, w); t.d(x, y + tt.h(w), w); } };
+}
+function drawJournal(c, sm) {
+  const P = W.P, now = chapterNow(), L = [headBlock(`${P.name}: ${P.title}`, INK)];
+  P.chapters.forEach((ch, i) => {
+    const n = i + 1, done = n < now || (n === now && ch.done(S, game)), cur = n === now && !done;
+    L.push({ h: () => 26, d(x, y) {
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      if (n > now) { font(15, 'normal'); ctx.fillStyle = 'rgba(90,64,48,.4)'; ctx.fillText(`🔒  Chapter ${n}: ???`, x, y + 12); return; }
+      check(x, y + 5, done, 15); font(15, cur ? 'bold' : 'normal'); ctx.fillStyle = cur ? '#d64545' : INK; ctx.fillText(`Chapter ${n}: ${ch.title}`, x + 24, y + 13);
+    } });
+    if (cur) {
+      L.push(textBlock('➤ ' + goal().t, { indent: 24, size: 14, col: '#b0581f', bold: true, after: 6 }));
+      for (const [t, d, kind] of questLines().slice(1)) L.push({ h: () => 22, d(x, y) { check(x + 26, y + 3, d, 13); font(13, 'normal'); ctx.fillStyle = d ? 'rgba(90,64,48,.5)' : INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText((kind === 'side' ? '' : '') + t, x + 46, y + 10); } });
+      L.push(gap(6));
+    }
+  });
+  const E = journalEntries(), R = [];
+  const lumen = E.filter(e => e.kind === 'lumen'), clues = E.filter(e => e.kind !== 'lumen');
+  R.push(headBlock('The Legend of Captain Lumen'));
+  if (!lumen.length) R.push(textBlock('Nobody has told you about Lumen yet. Ask around!', { size: 14, col: 'rgba(90,64,48,.55)' }));
+  for (const e of lumen) R.push(entryBlock(e));
+  if (lumen.length > 1) R.push(textBlock(`Bix: "${lumen.length} stories, ${lumen.length} different Lumens. Heroes are like that. Or... someone made this up."`, { size: 13, col: '#2a8fa0', hand: true, after: 10 }));
+  R.push(headBlock('Clues & notes', '#2a6fb0'));
+  if (!clues.length) R.push(textBlock('Nothing yet. Look around, read things, poke things.', { size: 14, col: 'rgba(90,64,48,.55)' }));
+  for (const e of clues) R.push(entryBlock(e));
+  R.push(gap(6), textBlock(`Kind answers: ${game.tone('kind')}  ·  Cheeky answers: ${game.tone('cheeky')}  ·  Reputation here: ${S.rep || 0}`, { size: 13, col: '#c0479a' }));
+  twoCols(c, sm, L, R, 'jr');
+  S.jRead = E.length;
+}
+
+// ---------------------------------------------------------------- Backpack
+function bagList() {
+  const P = W.P, L = [];
+  for (const [k, it] of Object.entries(P.items)) if ((S.inv[k] || 0) > 0 && !it.money) L.push({ k, it, n: S.inv[k], need: P.ship.parts[k] });
+  for (const id of profile.gadgets || []) { const gd = SW.gadgets[id]; if (gd) L.push({ k: id, it: { name: gd.name, icon: gd.icon || 'boots', col: gd.col, desc: gd.desc, bix: gd.bix }, n: 1, gadget: gd }); }
+  return L;
+}
+function drawBackpack(c, sm) {
+  const P = W.P, L = bagList(), money = Object.entries(P.items).find(([, it]) => it.money);
+  if (L.length) bagSel = (bagSel % L.length + L.length) % L.length;
+  const cell = sm ? 56 : 66, cols = Math.max(3, Math.min(6, Math.floor((sm || c.w < 600 ? c.w - 12 : c.w * .5) / (cell + 8)))), slots = Math.max(cols * 3, Math.ceil(L.length / cols) * cols);
+  bagSel = clamp(bagSel, 0, Math.max(0, L.length - 1));
+  const grid = { h: () => 40 + Math.ceil(slots / cols) * (cell + 8), d(x, y) {
+    if (money) { icon(P.items[money[0]].icon, x + 10, y + 14, P.items[money[0]].col); font(17); ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(`${S.inv[money[0]] || 0} ${P.items[money[0]].name}`, x + 26, y + 15); }
+    for (let i = 0; i < slots; i++) {
+      const gx = x + (i % cols) * (cell + 8), gy = y + 36 + (i / cols | 0) * (cell + 8), e = L[i], sel = e && i === bagSel;
+      ctx.lineWidth = sel ? 4 : 2.5; ctx.strokeStyle = sel ? '#d64545' : 'rgba(90,64,48,.6)'; rr(gx, gy, cell, cell, 12);
+      ctx.fillStyle = e ? (e.gadget ? '#dff6ff' : e.need ? '#fff0c9' : '#fffaf0') : 'rgba(90,64,48,.07)'; ctx.fill(); ctx.stroke(); ctx.strokeStyle = OL;
+      if (!e) continue;
+      bigIcon(e.it.icon, gx + cell / 2, gy + cell / 2 - 3, e.it.col, cell / 26);
+      if (e.n > 1 || e.need) { const t = e.need ? `${e.n}/${e.need}` : String(e.n); font(12); const w = ctx.measureText(t).width + 10; rr(gx + cell - w - 3, gy + cell - 19, w, 16, 7); ctx.lineWidth = 2; fs(e.need && e.n >= e.need ? '#7dde7d' : '#fff'); ctx.fillStyle = OL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, gx + cell - w / 2 - 3, gy + cell - 10); }
+      if (e.gadget) outlined('★', gx + 10, gy + 10, 12, '#ffd84d', 'center');
+      uiRects.push({ x: gx, y: gy, w: cell, h: cell, f: () => { bagSel = i; snd('blip'); } });
+    }
+  } };
+  const e = L[bagSel], R = [];
+  if (!e) R.push(headBlock('Empty pockets', INK), textBlock('Your backpack is empty. Bix says it echoes.', { size: 14 }));
+  else {
+    R.push({ h: () => 92, d(x, y) { ctx.lineWidth = 3; circ(x + 42, y + 44, 40); fs(e.gadget ? '#dff6ff' : '#fff0c9'); bigIcon(e.it.icon, x + 42, y + 44, e.it.col, 3.2);
+      ctx.font = `bold 22px ${HAND}`; ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(e.it.name, x + 96, y + 30);
+      font(13, 'normal'); ctx.fillStyle = '#b0581f'; ctx.fillText(e.gadget ? `Gadget · ${isTouch ? 'button ' + e.gadget.button : 'key ' + e.gadget.keyName} · comes with you to every planet` : e.need ? `Ship part · ${Math.min(e.n, e.need)} of ${e.need}` : e.it.key ? 'Key item' : `You have ${e.n}`, x + 96, y + 58); } });
+    R.push(textBlock(e.it.desc || 'A thing. Bix is still working out what kind.', { size: 15, after: 12 }));
+    if (e.it.bix) R.push(bixSays(e.it.bix));
+  }
+  twoCols(c, sm, [grid], R, 'bag');
+}
+// Bix's comment in a little speech bubble with his face.
+function bixSays(t) {
+  const tb = textBlock(t, { size: 14, indent: 0, col: '#13414d', after: 0 });
+  return { h: w => Math.max(64, tb.h(w - 92) + 26) + 8, d(x, y, w) {
+    const h = Math.max(64, tb.h(w - 92) + 26); ctx.lineWidth = 3; circ(x + 28, y + h / 2, 26); fs('#3d2f63'); drawAIFace(x + 28, y + h / 2 + 4, .5);
+    rr(x + 66, y, w - 66, h, 14); fs('#e6fdff'); ctx.beginPath(); ctx.moveTo(x + 67, y + h / 2 - 8); ctx.lineTo(x + 56, y + h / 2); ctx.lineTo(x + 67, y + h / 2 + 8); ctx.fillStyle = '#e6fdff'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + 66, y + h / 2 - 9); ctx.lineTo(x + 56, y + h / 2); ctx.lineTo(x + 66, y + h / 2 + 9); ctx.stroke();
+    tb.d(x + 80, y + 13, w - 92);
+  } };
+}
+
+// ---------------------------------------------------------------- Map (hand-drawn)
+// The terrain is painted once per world into an offscreen canvas; fog, markers and you are drawn live.
+function mapArt(mw, mh, s) {
+  const key = `${mw | 0}x${mh | 0}x${DPR}`;
+  if (mapCache && mapCache.W === W && mapCache.key === key) return mapCache.cv;
+  const cv2 = document.createElement('canvas'); cv2.width = Math.ceil(mw * DPR); cv2.height = Math.ceil(mh * DPR);
+  const c = cv2.getContext('2d'); c.scale(DPR, DPR); c.lineJoin = c.lineCap = 'round';
+  const P = W.P, j = i => (Math.sin(i * 91.7) * 43758.5) % 1; // steady wobble, no shimmer
+  const disc = (x, y, r) => { c.beginPath(); c.arc(x * s, y * s, Math.max(.5, r * s), 0, TAU); };
+  c.fillStyle = PAPER; c.fillRect(0, 0, mw, mh);
+  // watercolour land
+  c.globalAlpha = .35; c.fillStyle = P.base.ground; c.fillRect(0, 0, mw, mh);
+  for (const b of W.blobs) { c.fillStyle = b.reg.ground; disc(b.x, b.y, b.r); c.fill(); }
+  c.globalAlpha = 1;
+  // paths: dashed ink
+  c.strokeStyle = 'rgba(122,82,48,.75)'; c.lineWidth = 2.2; c.setLineDash([7, 5]);
+  for (const ps of W.paths) { c.beginPath(); ps.forEach((p, i) => i ? c.lineTo(p.x * s + j(i) * 1.5, p.y * s + j(i + 7) * 1.5) : c.moveTo(p.x * s, p.y * s)); c.stroke(); }
+  c.setLineDash([]);
+  // water: ink outline of the union, then wavy hatching
+  c.strokeStyle = INK; c.lineWidth = 3; for (const w of W.water) { disc(w.x, w.y, w.r - 6); c.stroke(); }
+  c.fillStyle = '#bfe4ec'; for (const w of W.water) { disc(w.x, w.y, w.r - 6); c.fill(); }
+  c.save(); c.beginPath(); for (const w of W.water) { c.moveTo(w.x * s + (w.r - 6) * s, w.y * s); c.arc(w.x * s, w.y * s, (w.r - 6) * s, 0, TAU); } c.clip();
+  c.strokeStyle = 'rgba(42,111,176,.45)'; c.lineWidth = 1.3;
+  for (let y = 0; y < mh; y += 7) { c.beginPath(); for (let x = 0; x <= mw; x += 6) c.lineTo(x, y + Math.sin(x * .25 + y) * 1.6); c.stroke(); }
+  c.restore();
+  // ice: pale blue sheets; thin ice is darker with a dashed edge; floes are white islands
+  for (const thin of [false, true]) { c.fillStyle = thin ? '#a9d2ea' : '#dcf0fb'; for (const w of W.ice) if (w.thin === thin) { disc(w.x, w.y, w.r); c.fill(); } }
+  c.fillStyle = '#fbfdff'; for (const f of W.floes) { disc(f.x, f.y, f.r); c.fill(); c.stroke(); }
+  // chasms: a hatched ring
+  for (const ch of W.chasms) {
+    c.strokeStyle = 'rgba(90,64,48,.28)'; c.lineWidth = Math.max(4, 56 * s); disc(ch.x, ch.y, ch.r); c.stroke();
+    c.strokeStyle = INK; c.lineWidth = 1.6; disc(ch.x, ch.y, ch.r - 28); c.stroke(); disc(ch.x, ch.y, ch.r + 28); c.stroke();
+    const n = Math.ceil(TAU * ch.r * s / 7); c.beginPath(); for (let i = 0; i < n; i++) { const a = i / n * TAU; c.moveTo((ch.x + Math.cos(a) * (ch.r - 24)) * s, (ch.y + Math.sin(a) * (ch.r - 24)) * s); c.lineTo((ch.x + Math.cos(a + .02) * (ch.r + 24)) * s, (ch.y + Math.sin(a + .02) * (ch.r + 24)) * s); } c.lineWidth = 1; c.stroke();
+  }
+  // little doodles for the scenery
+  c.strokeStyle = INK; c.lineWidth = 1.3;
+  W.decor.forEach((d, i) => {
+    const x = d.x * s, y = d.y * s, r = clamp(d.r * s, 2.5, 9);
+    c.beginPath();
+    if (d.type === 'tree') { c.moveTo(x, y); c.lineTo(x, y - r); c.stroke(); c.beginPath(); c.arc(x, y - r * 1.4, r * .8, 0, TAU); c.fillStyle = 'rgba(70,140,80,.55)'; c.fill(); c.stroke(); }
+    else if (d.type === 'mush') { c.moveTo(x, y); c.lineTo(x, y - r * .8); c.stroke(); c.beginPath(); c.arc(x, y - r * .8, r * .8, Math.PI, 0); c.closePath(); c.fillStyle = 'rgba(214,80,80,.5)'; c.fill(); c.stroke(); }
+    else if (d.type === 'spire') { c.moveTo(x - r * .5, y); c.lineTo(x, y - r * 1.8); c.lineTo(x + r * .5, y); c.closePath(); c.fillStyle = 'rgba(200,140,230,.6)'; c.fill(); c.stroke(); }
+    else if (d.type === 'rock') { c.ellipse(x, y - r * .3, r * .7, r * .45, 0, 0, TAU); c.fillStyle = 'rgba(150,140,160,.5)'; c.fill(); c.stroke(); }
+    else if (d.type === 'hut') { c.moveTo(x - 6, y); c.lineTo(x - 6, y - 6); c.lineTo(x, y - 12); c.lineTo(x + 6, y - 6); c.lineTo(x + 6, y); c.closePath(); c.fillStyle = 'rgba(240,170,90,.8)'; c.fill(); c.stroke(); }
+    else if (d.type === 'drift' || d.type === 'igloo') { c.arc(x, y, r * .7, Math.PI, 0); c.closePath(); c.fillStyle = 'rgba(255,255,255,.9)'; c.fill(); c.stroke(); }
+    else if (d.type === 'iceberg' || d.type === 'arch') { c.moveTo(x - r * .6, y); c.lineTo(x, y - r * 1.3); c.lineTo(x + r * .6, y); c.closePath(); c.fillStyle = 'rgba(150,200,235,.7)'; c.fill(); c.stroke(); }
+    else if (d.type === 'post' || d.type === 'icepost') { c.arc(x, y, 1.3, 0, TAU); c.fillStyle = INK; c.fill(); }
+    else { c.rect(x - 3, y - 5, 6, 5); c.fillStyle = 'rgba(160,110,70,.6)'; c.fill(); c.stroke(); }
+  });
+  mapCache = { W, key, cv: cv2 };
+  return cv2;
+}
+function wobblyRect(x, y, w, h, seed = 1) {
+  ctx.beginPath(); const n = 18, pts = [];
+  for (let i = 0; i < n; i++) pts.push([x + w * i / n, y]); for (let i = 0; i < n; i++) pts.push([x + w, y + h * i / n]);
+  for (let i = 0; i < n; i++) pts.push([x + w - w * i / n, y + h]); for (let i = 0; i < n; i++) pts.push([x, y + h - h * i / n]);
+  pts.forEach(([px, py], i) => { const k = Math.sin(i * 7.7 + seed) * 2.2; i ? ctx.lineTo(px + k, py + k * .7) : ctx.moveTo(px + k, py); }); ctx.closePath();
+}
+function drawMapPage(c) {
+  const P = W.P, top = 34, s = Math.min(c.w / W.w, (c.h - top - 22) / W.h), mw = W.w * s, mh = W.h * s, mx = c.x + (c.w - mw) / 2, my = c.y + top;
+  const seen = W.seen.reduce((a, b) => a + b, 0), pct = Math.round(seen / W.seen.length * 100);
+  ctx.font = `bold 22px ${HAND}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(`Map of ${P.name}`, VW / 2, c.y + 14);
+  ctx.font = `13px ${HAND}`; ctx.textAlign = 'right'; ctx.fillText(`explored ${pct}%`, mx + mw, c.y + 16);
+  ctx.save(); wobblyRect(mx, my, mw, mh, 3); ctx.clip();
+  ctx.drawImage(mapArt(mw, mh, s), mx, my, mw, mh);
+  // fog: the paper stays blank where you haven't been
+  const cs = SEEN * s; ctx.fillStyle = '#f2e2bd';
+  for (let i = 0; i < W.seen.length; i++) if (!W.seen[i]) { const x = i % W.seenW, y = i / W.seenW | 0; circ(mx + (x + .5) * cs, my + (y + .5) * cs, cs * .86); ctx.fill(); }
+  ctx.restore();
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; wobblyRect(mx, my, mw, mh, 3); ctx.stroke(); ctx.strokeStyle = OL;
+  const seenAt = q => W.seen[clamp(q.y / SEEN | 0, 0, 1e6) * W.seenW + clamp(q.x / SEEN | 0, 0, W.seenW - 1)];
+  const X = q => mx + q.x * s, Y = q => my + q.y * s;
+  // landmarks, the ship, people you've met
+  for (const o of W.props) if (o.kind === 'sign' && seenAt(o)) { ctx.fillStyle = INK; star(X(o), Y(o) - 4, 6); }
+  ctx.save(); ctx.translate(X(W.ship), Y(W.ship) - 6); ctx.scale(.14, .14); SW.looks.ship({ x: 0, y: 0, ang: 0, alt: 0, fl: 0, wreck: !!W.ship.wreck, landed: false }); ctx.restore(); ctx.lineWidth = 3;
+  for (const n of W.npcs) if (S.f['saw_' + n.id]) { ctx.lineWidth = 1.5; ctx.strokeStyle = INK; circ(X(n), Y(n), 4); fs(n.look.col || '#fff'); }
+  ctx.strokeStyle = OL;
+  for (const [t, p] of P.mapLabels || []) { const q = at(p), ok = seenAt(q); ctx.font = `bold ${ok ? 14 : 13}px ${HAND}`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = PAPER; ctx.strokeText(ok ? t : '?', X(q), Y(q)); ctx.fillStyle = ok ? INK : 'rgba(90,64,48,.45)'; ctx.fillText(ok ? t : '?', X(q), Y(q)); }
+  ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  // launch pads: tap one to travel there, if you're standing on a pad
+  const onPad = W.props.find(o => o.kind === 'pad' && S.f['pad_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 110);
+  for (const o of W.props) if (o.kind === 'pad' && S.f['pad_' + o.id]) {
+    ctx.lineWidth = 2; ctx.strokeStyle = INK; circ(X(o), Y(o), 6); fs(o === onPad ? '#ffd84d' : '#7ff5ff'); circ(X(o), Y(o), 10 + Math.sin(T * 4) * 1.5); ctx.stroke();
+    uiRects.push({ x: X(o) - 14, y: Y(o) - 14, w: 28, h: 28, f: () => {
+      if (o === onPad) return;
+      if (!onPad) { snd('nope'); toast('Stand on a launch pad to hop from the map'); return; }
+      closeBook(); travel(o);
+    } });
+  }
+  // the goal: an X with assist or a hint ping, otherwise a rough circle
+  const g = goal();
+  if (g.o && (profile.assist || hintT > 0)) { const p = 1 + Math.sin(T * 6) * .15; ctx.strokeStyle = '#d64545'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X(g.o) - 7 * p, Y(g.o) - 7 * p); ctx.lineTo(X(g.o) + 7 * p, Y(g.o) + 7 * p); ctx.moveTo(X(g.o) + 7 * p, Y(g.o) - 7 * p); ctx.lineTo(X(g.o) - 7 * p, Y(g.o) + 7 * p); ctx.stroke(); }
+  else if (g.o) { ctx.strokeStyle = 'rgba(214,69,69,.6)'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 5]); circ(X(g.o) + 18 * s * Math.sin(g.o.x), Y(g.o) + 18 * s * Math.cos(g.o.y), 260 * s); ctx.stroke(); ctx.setLineDash([]); }
+  // you are here
+  ctx.strokeStyle = '#d64545'; ctx.lineWidth = 2; circ(X(pl), Y(pl), 9 + (T * 12) % 8); ctx.globalAlpha = 1 - (T * 1.5) % 1; ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = OL; circ(X(pl), Y(pl), 6); fs('#ff5d5d');
+  // compass rose
+  const rx = mx + mw - 30, ry = my + mh - 34; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(rx, ry - 20); ctx.lineTo(rx + 5, ry); ctx.lineTo(rx, ry + 16); ctx.lineTo(rx - 5, ry); ctx.closePath(); ctx.fillStyle = PAPER; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(rx, ry - 20); ctx.lineTo(rx + 5, ry); ctx.lineTo(rx - 5, ry); ctx.closePath(); ctx.fillStyle = '#d64545'; ctx.fill();
+  ctx.font = `bold 12px ${HAND}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.fillText('N', rx, ry - 28);
+  ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  ctx.font = `12px ${HAND}`; ctx.fillStyle = INK; ctx.textAlign = 'center';
+  ctx.fillText(`● you   ✕ goal (with a hint)   ◎ launch pad${onPad ? ': tap one to hop there' : ''}   ★ landmark`, VW / 2, my + mh + 14);
+}
+
+// ---------------------------------------------------------------- Ship
+// Where each part sits on the ship drawing (ship-local coordinates), in parts order.
+const SHIP_SLOTS = [[-34, 4], [24, 44], [0, 70], [0, -12], [0, -76], [46, 62]];
+function bixMood() {
+  const P = W.P, parts = Object.entries(P.ship.parts), have = parts.reduce((a, [k, n]) => a + Math.min(n, S.inv[k] || 0), 0), need = parts.reduce((a, [, n]) => a + n, 0), m = game.missing();
+  if (!m.length) {
+    const block = (SW.shipSystems && !SW.shipSystems.ready() && SW.shipSystems.blocking()) || (P.ship.canLaunch && P.ship.canLaunch(S, game));
+    return subName(block || "Every part is aboard and my systems can fly! Come to the ship. I've been practising my whoosh.");
+  }
+  if (!have) return 'Status: a very expensive lawn ornament. With feelings.';
+  return `I feel about ${Math.round(have / need * 100)}% like a spaceship. Still missing ${listify(m)}.`;
+}
+function drawShipPage(c, sm) {
+  const P = W.P, parts = Object.entries(P.ship.parts);
+  const shipBlock = { h: w => Math.min(330, w * .9), d(x, y, w) {
+    const h = Math.min(330, w * .9), sc = h / 260, cx = x + w / 2, cy = y + h / 2 + 4;
+    ctx.strokeStyle = 'rgba(42,111,176,.18)'; ctx.lineWidth = 1; for (let gx = x; gx < x + w; gx += 18) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); } for (let gy = y; gy < y + h; gy += 18) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); SW.looks.ship({ x: 0, y: 0, ang: 0, alt: 0, fl: 0, wreck: game.missing().length > 0, landed: false }); ctx.restore();
+    // each label goes on the side of its slot, stacked top to bottom in slot order, so the lines don't cross
+    const slots = parts.map(([k], i) => (P.ship.slots && P.ship.slots[k]) || SHIP_SLOTS[i % SHIP_SLOTS.length]);
+    const side = slots.map((sl, i) => sl[0] < 0 || (sl[0] === 0 && i % 2 === 0)), rows = n => Math.max(1, n - 1);
+    parts.forEach(([k, n], i) => {
+      const it = P.items[k], have = Math.min(n, S.inv[k] || 0), ok = have >= n, sl = slots[i], left = side[i];
+      const mates = slots.map((q, j) => j).filter(j => side[j] === left).sort((a, b) => slots[a][1] - slots[b][1]), row = mates.indexOf(i);
+      const px = cx + sl[0] * sc, py = cy + sl[1] * sc, lx = left ? x + 4 : x + w - 4, ly = y + 30 + (mates.length > 1 ? row * (h - 60) / rows(mates.length) : (h - 60) / 2);
+      ctx.strokeStyle = ok ? '#2f9e5a' : '#d64545'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(left ? lx + 104 : lx - 104, ly); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = OL; circ(px, py, 5); fs(ok ? '#7dde7d' : '#ff6b6b');
+      const t = n > 1 ? `${it.name}s ${have}/${n}` : it.name; font(12); const bw = Math.max(104, ctx.measureText(t).width + 34), bx2 = left ? lx : lx - bw;
+      ctx.lineWidth = 2.5; rr(bx2, ly - 13, bw, 26, 9); fs(ok ? '#e2f8e6' : '#fff'); icon(it.icon, bx2 + 13, ly, it.col);
+      ctx.fillStyle = ok ? '#2f6e45' : OL; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, bx2 + 26, ly + 1);
+    });
+    ctx.lineWidth = 3; ctx.strokeStyle = OL;
+  } };
+  const L = [headBlock(game.missing().length || (SW.shipSystems && !SW.shipSystems.ready()) ? 'Your ship: grounded' : 'Your ship: ready to fly', INK), shipBlock, textBlock(SW.shipSystems ? 'Bring the parts to the ship, then repair each system below (or ask Bix at the ship).' : 'Parts you carry count as aboard. Bix installs them when you take off.', { size: 12, col: 'rgba(90,64,48,.6)' })];
+  const R = [headBlock('Bix says', '#2a8fa0'), bixSays(bixMood()), gap(6), headBlock("Bix's memory files", '#7a4fc0')];
+  SW.planets.forEach((p, i) => {
+    const m = p.ship && p.ship.memory, got = profile.memories.includes(p.id);
+    R.push(got && m ? textBlock(`File ${i + 1} · ${m.title}: ${m.text}`, { size: 14, after: 8 }) : textBlock(`File ${i + 1} · ▒▒▒▒ corrupted ▒▒▒▒`, { size: 14, col: 'rgba(90,64,48,.4)', after: 8 }));
+  });
+  R.push(textBlock('More files are out there, past the rings.', { size: 13, col: 'rgba(90,64,48,.5)', hand: true, after: 10 }));
+  R.push(headBlock('Systems', '#2a6fb0'));
+  // The systems board comes from ship.js (SW.shipSystems.list()); without it, a placeholder.
+  if (SW.shipSystems && SW.shipSystems.list) for (const sy of SW.shipSystems.list()) R.push(systemBlock(sy));
+  else R.push({ h: () => 92, d(x, y, w) {
+    ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(90,64,48,.45)'; ctx.lineWidth = 2; rr(x, y, w, 84, 12); ctx.stroke(); ctx.setLineDash([]);
+    font(13, 'normal'); ctx.fillStyle = 'rgba(90,64,48,.6)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('Hull · Engine · Navigation · Shields · Life support', x + 14, y + 22);
+    ctx.fillText('Bix: "Full diagnostics coming soon. I\'m shy about my insides."', x + 14, y + 52, w - 28);
+    ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  } });
+  if (SW.shipSystems && SW.shipSystems.routes) { // where the ship can fly next
+    const rt = SW.shipSystems.routes().filter(r => !r.current);
+    if (rt.length) R.push(gap(6), headBlock('Star routes', '#7a4fc0'));
+    for (const r of rt) R.push(textBlock(`${r.done ? '✓' : r.ok ? '➤' : '🔒'} ${r.name}: ${r.title}${!r.ok && r.needs && r.needs.length ? '  ·  needs ' + r.needs.map(n => `${n.name} ${n.have}/${n.level}`).join(', ') : ''}`, { size: 13, col: r.ok ? INK : 'rgba(90,64,48,.55)', after: 6 }));
+  }
+  twoCols(c, sm, L, R, 'ship');
+}
+
+// One row of the systems board: icon, name, level pips, state, Bix's note, repair buttons.
+const SYS_COL = { broken: '#d64545', patched: '#e08a1e', fixed: '#2f9e5a', upgraded: '#2a6fb0' };
+function systemBlock(sy) {
+  const note = textBlock(sy.note || '', { size: 12, col: 'rgba(90,64,48,.75)', indent: 40, after: 0 }), opts = sy.options || [];
+  return { h: w => 30 + note.h(w) + opts.length * 32 + 10, d(x, y, w) {
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,64,48,.35)'; rr(x, y, w, 30 + note.h(w) + opts.length * 32 + 2, 10); ctx.fillStyle = sy.needed && sy.state === 'broken' ? '#fff0ec' : 'rgba(255,255,255,.5)'; ctx.fill(); ctx.stroke(); ctx.strokeStyle = OL;
+    font(20, 'normal'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(sy.icon || '⚙', x + 20, y + 17);
+    font(14); ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.fillText(sy.name + (sy.needed ? '  ·  needed here' : ''), x + 40, y + 16);
+    for (let i = 0; i < 3; i++) { ctx.lineWidth = 1.5; ctx.strokeStyle = INK; rr(x + w - 128 + i * 14, y + 10, 11, 11, 3); fs(i < sy.level ? SYS_COL[sy.state] || '#7dde7d' : '#fff'); }
+    font(12); ctx.fillStyle = SYS_COL[sy.state] || INK; ctx.textAlign = 'right'; ctx.fillText(sy.stateLabel || sy.state, x + w - 8, y + 16, 80);
+    note.d(x, y + 26, w - 8);
+    let oy = y + 30 + note.h(w);
+    for (const op of opts) {
+      const cost = (op.cost || []).map(c => `${c.name.replace(/^(\d+|an?|the)\s+/i, '')} ${Math.min(c.have, c.n)}/${c.n}`).join(', '), t = `${op.kind === 'fix' ? '🔧' : '🩹'} ${op.label}${cost ? '  (' + cost + ')' : ''}`;
+      ctx.lineWidth = 2.5; ctx.strokeStyle = OL; rr(x + 40, oy, w - 50, 26, 9); fs(op.can ? (op.kind === 'fix' ? '#d8f3ff' : '#fff2c4') : '#eee6d6');
+      font(12, op.can ? 'bold' : 'normal'); ctx.fillStyle = op.can ? OL : 'rgba(43,35,64,.45)'; ctx.textAlign = 'left'; ctx.fillText(op.can ? t : `${t} · ${op.why || ''}`, x + 50, oy + 14, w - 70);
+      uiRects.push({ x: x + 40, y: oy, w: w - 50, h: 26, f: () => { const r = SW.shipSystems.repair(sy.id, op.kind); if (r && r.text) toast(r.text); if (!r || !r.ok) snd('nope'); } });
+      oy += 32;
+    }
+    ctx.lineWidth = 3;
+  } };
+}
+
+// ---------------------------------------------------------------- touch stick
+// Touch: drag anywhere on the world to walk with a floating stick; a quick tap still walks/uses.
+const stick = { id: null, on: false, sx: 0, sy: 0, bx: 0, by: 0, kx: 0, ky: 0, x: 0, y: 0 };
+const STICK_R = 60;
+function stickReset() { stick.id = null; stick.on = false; stick.x = stick.y = 0; }
+function stickDown(id, x, y) { Object.assign(stick, { id, on: false, sx: x, sy: y, bx: x, by: y, kx: x, ky: y, x: 0, y: 0 }); }
+function stickMove(id, x, y) {
+  if (stick.id !== id) return;
+  let dx = x - stick.bx, dy = y - stick.by, d = Math.hypot(dx, dy);
+  if (!stick.on && d > 16) { stick.on = true; moveT = pend = null; }
+  if (!stick.on) return;
+  if (d > STICK_R) { stick.bx = x - dx / d * STICK_R; stick.by = y - dy / d * STICK_R; dx = x - stick.bx; dy = y - stick.by; d = STICK_R; } // the base follows the thumb
+  stick.kx = x; stick.ky = y; const m = d / STICK_R; stick.x = m < .2 ? 0 : dx / d * m; stick.y = m < .2 ? 0 : dy / d * m;
+}
+function stickUp(id) { if (stick.id !== id) return false; const tap = !stick.on; const sx = stick.sx, sy = stick.sy; stickReset(); if (tap) worldTap(sx, sy); return true; }
+function drawStick() {
+  if (!stick.on) return;
+  ctx.globalAlpha = .55; ctx.lineWidth = 3; circ(stick.bx, stick.by, STICK_R); fs('rgba(255,250,240,.35)');
+  ctx.globalAlpha = .85; circ(stick.bx + stick.x * STICK_R, stick.by + stick.y * STICK_R, 26); fs(Math.hypot(stick.x, stick.y) > .85 ? '#ffd84d' : '#fffaf0'); ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- speech bubbles
+// bubble(entity, text, { col, life, radio }) shows a comic bubble over someone's head.
+// Bix talks over the radio: his bubbles sit over the player with a zigzag tail.
+const bubbles = [];
+function bubble(o, t, opt = {}) {
+  if (!o || !t) return; t = subName(t);
+  for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].o === o) bubbles.splice(i, 1);
+  bubbles.push({ o, t, col: opt.col || '#fffaf0', life: opt.life || clamp(1.6 + t.length * .06, 2.2, 6), age: 0, radio: !!opt.radio });
+}
+const bixBubble = t => bubble(pl, t, { col: '#e6fdff', radio: true });
+function headY(o) {
+  if (o.tagY) return o.tagY - 10;
+  if (o === pl) return 88 + (pl.z || 0);
+  return ({ companion: 48, rival: 122 + (o.z || 0), ship: 110 })[o.kind] || (o.look && o.look.kid ? 62 : 82);
+}
+function updateBubbles(dt) {
+  for (const b of bubbles) { b.age += dt; b.life -= dt; } for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].life <= 0) bubbles.splice(i, 1);
+  if (G.state !== 'play' || dlg || book) return;
+  // barks: locals say something when you walk past (not too often)
+  const B = W.P.barks; if (!B) return;
+  W.barkT = (W.barkT || 0) - dt; if (W.barkT > 0) return;
+  for (const n of W.npcs) {
+    const lines = B[n.id]; if (!lines || (n.barkT || 0) > T) continue;
+    const d = dist(pl.x, pl.y, n.x, n.y); if (d > 210 || d < 60) continue;
+    bubble(n, pick(lines)); n.barkT = T + 16 + Math.random() * 10; W.barkT = 3.5; snd('blip'); return;
+  }
+}
+function drawBubbles() {
+  for (const b of bubbles) {
+    const o = b.o, pop = Math.min(1, b.age * 6), a = clamp(b.life * 3, 0, 1), sm = VW < 640;
+    font(sm ? 14 : 15, 'normal'); const lines = wrap(b.t, 210), w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 24, h = lines.length * 20 + 14;
+    const x = o.x, y = o.y - headY(o) - 14;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.scale(.6 + pop * .4, .6 + pop * .4); ctx.lineWidth = 3; ctx.strokeStyle = b.radio ? '#2a8fa0' : OL;
+    rr(-w / 2, -h, w, h, 12); ctx.fillStyle = b.col; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); // tail
+    if (b.radio) { ctx.moveTo(-6, -2); ctx.lineTo(2, 6); ctx.lineTo(-3, 9); ctx.lineTo(4, 16); ctx.stroke(); outlined('📡', -w / 2 + 2, -h + 2, 13, '#fff', 'center'); }
+    else { ctx.moveTo(-8, -1.5); ctx.lineTo(0, 12); ctx.lineTo(8, -1.5); ctx.fill(); ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(0, 12); ctx.lineTo(8, 0); ctx.stroke(); }
+    font(sm ? 14 : 15, 'normal'); ctx.fillStyle = b.radio ? '#13414d' : OL; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    lines.forEach((l, i) => ctx.fillText(l, 0, -h + 17 + i * 20));
+    ctx.restore(); ctx.strokeStyle = OL; ctx.lineWidth = 3;
+  }
+}
+
+// ---------------------------------------------------------------- once a frame
+function updateUI(dt) {
+  if (!W || !S) return;
+  updateBubbles(dt);
+  if (G.state !== 'play') return;
+  jCheckT -= dt; if (jCheckT > 0) return; jCheckT = .5;
+  const E = journalEntries(); S.jKnown = S.jKnown ?? E.length;  // don't announce entries from an old save
+  if (E.length > S.jKnown) { const e = E[E.length - 1]; toast(`📖 Journal: ${e.title}`); S.jKnown = E.length; }
 }
 
 // ===== src/engine/gadgets.js =====
@@ -736,10 +1218,12 @@ function drawMap() {
 //  Gadgets carry over between planets (they live in the profile save).
 //  A planet hands one out with game.grantGadget('hopboots'); later
 //  planets can then design puzzles around it.
-//  Add a new gadget here: { name, keyName, key, button, verb, use() }.
+//  Add a new gadget here: { name, keyName, key, button, verb, use() },
+//  plus icon / desc / bix for the Backpack page.
 // =====================================================================
 SW.gadgets.hopboots = {
   name: 'Hop-Boots', key: ' ', keyName: 'Space', button: 'HOP', verb: 'hop',
+  icon: 'boots', desc: "Grob's old Hop-Boots. One big bounce over gorges, gaps and small obstacles.", bix: 'Boing. Sorry. I had to.',
   // Hop ~130 px in the walking direction, over chasms and small obstacles.
   use() {
     if (pl.hop || dlg || G.state !== 'play') return;
@@ -761,8 +1245,183 @@ SW.gadgets.hopboots = {
   // Tap-to-walk into a chasm edge hops over it automatically.
   onBlocked() { if (W.col.some(c => c.chasm && dist(pl.x, pl.y, c.x, c.y) < c.r + 30)) this.use(); },
 };
+// The Heat Lamp: warms the spot in front of you. Melts frozen things (see isFrozen / melt in things.js).
+SW.gadgets.heatlamp = {
+  name: 'Heat Lamp', key: 'f', keyName: 'F', button: 'WARM', verb: 'warm',
+  icon: 'lamp', desc: "Granny Floe's old Heat Lamp. Melts ice blocks, frozen crates, frozen switches and frozen friends.", bix: 'Cosy. Point it at the ice, not at me.',
+  use() {
+    if (pl.hop || dlg || G.state !== 'play') return;
+    const fx = pl.x + pl.dx * 50, fy = pl.y + pl.dy * 50;
+    for (let i = 0; i < 10; i++) parts.push({ x: pl.x + pl.dx * 20, y: pl.y - 30, vx: pl.dx * R(120, 220) + R(-40, 40), vy: pl.dy * R(120, 220) + R(-40, 40), life: .5, max: .5, r: 7, c: pick(['#ff9f43', '#ffd84d', '#ffb347']), type: 'fire', g: 0 });
+    tone(180, .35, 'sawtooth', .04, 90);
+    const cands = [...W.props, W.companion, W.rival].filter(o => isFrozen(o));
+    let best = null, bd = 1e9;
+    for (const o of cands) { const d = Math.min(dist(fx, fy, o.x, o.y), dist(pl.x, pl.y, o.x, o.y) + 30); if (d < (o.r || 24) + 80 && d < bd) { bd = d; best = o; } }
+    if (best) return melt(best);
+    floatText(pick(['Toasty!', 'Warm air. Nothing to melt here.', 'Ahh, cosy.']), '#ffb347');
+  },
+};
 const ownedGadgets = () => (profile.gadgets || []).map(id => SW.gadgets[id]).filter(Boolean);
 const hasGadget = id => (profile.gadgets || []).includes(id);
+
+// ===== src/engine/ship.js =====
+// =====================================================================
+//  Ship systems: the board (hull, engine, nav, shields, life support),
+//  repairs (a quick patch or a proper fix) and which planets the ship
+//  can reach. Systems carry over between planets (profile.ship).
+//
+//  Levels: 0 broken, 1 patched, 2 fixed, 3 upgraded.
+//  - A planet lists what it can repair:   repairs: { hull: { parts: { scrap: 3 }, fix: { crystal: 2 }, patchText, fixText } }
+//    "parts" are the planet's part items (kept in the inventory, so game.missing() still works);
+//    "fix" is the extra a proper fix costs (spent). A patch needs the parts only.
+//  - A planet says what it takes to get there:   reach: { nav: 1 }  (system: minimum level)
+//  - You can't leave a planet until its repairs are at least patched AND the
+//    next planet's reach is met, so the main route never dead-ends.
+//    Main-route planets should only ask for level 1; level 2 is for optional detours.
+//  The UI's Ship screen draws from list() / routes() and calls repair(); the ship
+//  dialog (talk()) gives the same choices through Bix.
+// =====================================================================
+SW.shipSystems = (() => {
+  const SYSTEMS = [
+    { id: 'hull', name: 'Hull', icon: '🛡️', start: 0, notes: [
+      'More hole than hull. I can see stars. From the INSIDE.',
+      "Patched. It whistles when we go fast. I've named the whistle Gerald.",
+      'Smooth, sealed and shiny. Gerald has moved out.',
+      'Reinforced. Asteroids bounce off and apologise.'] },
+    { id: 'engine', name: 'Engine', icon: '🔥', start: 0, notes: [
+      'Cold and sulking. Engines can sulk. Ask any engine.',
+      'Patched. It hiccups on takeoff. Hold on to something.',
+      'Purring like a giant space cat. A nice one.',
+      'Boosted. We could outrun a comet. Politely.'] },
+    { id: 'nav', name: 'Navigation', icon: '🧭', start: 0, notes: [
+      "No idea where we are. My best guess is 'space'.",
+      "Patched. Every planet is 'probably to the left'.",
+      'Calibrated. I know where we are AND where the snacks are.',
+      'Deep-space charts loaded. I can see the edge of the map.'] },
+    { id: 'shields', name: 'Shields', icon: '✨', start: 0, notes: [
+      'Offline. Our shield is currently a strongly worded sign.',
+      'Patched. They flicker. Mostly on.',
+      'Up and humming. Space dust, be gone.',
+      'Storm-proof. Bring on the weather.'] },
+    { id: 'life', name: 'Life support', icon: '💨', start: 1, notes: [
+      'Off. Please hold your breath. For a while.',
+      'Patched. The air smells faintly of socks. Breathable socks.',
+      'Fresh air with a hint of pine. I added the pine.',
+      'Luxury air. There is a tiny breeze. You deserve it.'] },
+  ];
+  const STATES = ['broken', 'patched', 'fixed', 'upgraded'];
+  const LABELS = ['Broken', 'Patched', 'Fixed', 'Upgraded'];
+  const byId = id => SYSTEMS.find(x => x.id === id);
+  const local = () => (S && S.f) ? (S.f.ship = S.f.ship || {}) : {};          // this planet's repairs (saved with the planet)
+  const saved = () => (profile && profile.ship) || {};                          // committed when a planet is finished
+  const level = id => Math.max(saved()[id] ?? byId(id).start, local()[id] ?? -1);
+  const P = () => (W && W.P) || null;
+  const repairs = () => (P() && P().repairs) || {};
+  const nextPlanet = () => { const i = SW.planets.indexOf(P()); return i >= 0 ? SW.planets[i + 1] : null; };
+  const itemName = (k, n) => { const it = (P() && P().items[k]) || { name: k }; return it.money ? `${n} glims` : n > 1 ? `${n} ${it.name.toLowerCase().replace(/y$/, 'ie').replace(/([^s])$/, '$1s')}` : `${it.part ? 'the ' : 'a '}${it.name}`; };
+  const costList = obj => Object.entries(obj || {}).map(([item, n]) => ({ item, name: itemName(item, n), n, have: (S && S.inv[item]) || 0 }));
+  const short = obj => costList(obj).filter(c => c.have < c.n);
+  const atShip = () => !!(W && W.ship && dist(pl.x, pl.y, W.ship.x, W.ship.y) < 260);
+
+  // What leaving this planet takes: its own repairs patched, plus the next planet's reach.
+  function needs() {
+    const n = {};
+    for (const id in repairs()) n[id] = 1;
+    const nx = nextPlanet(); for (const [id, lv] of Object.entries((nx && nx.reach) || {})) n[id] = Math.max(n[id] || 0, lv);
+    return n;
+  }
+  function options(id) {
+    const r = repairs()[id], lv = level(id); if (!r) return [];
+    const o = [], miss = short(r.parts);
+    const why = c => c.length ? `Missing ${listify(c.map(x => itemName(x.item, x.n - x.have)))}` : !atShip() ? 'Go back to the ship' : '';
+    if (lv < 1) o.push({ kind: 'patch', label: 'Quick patch', cost: costList(r.parts), can: !why(miss), why: why(miss) });
+    if (lv < 2 && r.fix) { const m = [...miss, ...short(r.fix)]; o.push({ kind: 'fix', label: 'Proper fix', cost: [...costList(r.parts), ...costList(r.fix)], can: !why(m), why: why(m) }); }
+    return o;
+  }
+
+  const api = {
+    SYSTEMS, STATES, level,
+    list() {
+      const nd = W ? needs() : {};
+      return SYSTEMS.map(x => { const lv = level(x.id); return { id: x.id, name: x.name, icon: x.icon, level: lv, state: STATES[lv], stateLabel: LABELS[lv], note: x.notes[lv], needed: lv < (nd[x.id] || 0), options: W ? options(x.id) : [] }; });
+    },
+    // Systems allow launch (parts and story checks are separate).
+    ready() { return Object.entries(needs()).every(([id, lv]) => level(id) >= lv); },
+    blocking() { // the first unmet need, worded by Bix
+      for (const [id, lv] of Object.entries(needs())) if (level(id) < lv) {
+        const nx = nextPlanet(), x = byId(id);
+        if (repairs()[id]) return `The ${x.name.toLowerCase()} still needs fixing before we can leave.`;
+        return `We can't reach ${nx ? nx.name : 'the next planet'} with the ${x.name.toLowerCase()} ${STATES[level(id)]}. We need it ${STATES[lv]}.`;
+      }
+      return null;
+    },
+    repair(id, kind) {
+      const r = repairs()[id], o = options(id).find(q => q.kind === kind);
+      if (!r || !o) return { ok: false, text: 'Nothing to repair there.' };
+      if (!o.can) { snd('nope'); return { ok: false, text: o.why }; }
+      if (kind === 'fix') for (const [k, n] of Object.entries(r.fix)) game.take(k, n);
+      local()[id] = Math.max(local()[id] ?? -1, kind === 'fix' ? 2 : 1);
+      const x = byId(id), text = subName((kind === 'fix' ? r.fixText : r.patchText) || x.notes[level(id)]);
+      snd('quest'); toast(`${x.name}: ${LABELS[level(id)].toLowerCase()}!`);
+      if (W.ship) burst(W.ship.x, W.ship.y - 40, kind === 'fix' ? '#7ff5ff' : '#ffd84d', 20);
+      if (!dlg) floatText(`${AI.name}: ${text}`, '#7ff5ff'); // in the ship dialog Bix says it anyway
+      return { ok: true, text };
+    },
+    // Planets for the map: which ones the ship can reach right now.
+    routes() {
+      return SW.planets.map(p => {
+        const nd = Object.entries(p.reach || {}).map(([id, lv]) => ({ id, name: byId(id).name, level: lv, have: level(id) }));
+        return { id: p.id, name: p.name, title: p.title, current: p === P(), done: !!(profile && profile.done[p.id]), ok: nd.every(n => n.have >= n.level), needs: nd };
+      });
+    },
+    canReach: p => Object.entries((p && p.reach) || {}).every(([id, lv]) => level(id) >= lv),
+    // One line for launch talk: "Hull patched, engine fixed, navigation patched."
+    report(ids = Object.keys(repairs())) { const t = ids.map(id => `${byId(id).name} ${STATES[level(id)]}`).join(', '); return t ? t[0].toUpperCase() + t.slice(1).toLowerCase() + '.' : ''; },
+    // A story reward can raise a system (e.g. an upgrade from a grateful local).
+    grant(id, lv = 3) { local()[id] = Math.max(local()[id] ?? -1, lv); toast(`${byId(id).name}: ${LABELS[level(id)].toLowerCase()}!`); snd('quest'); },
+    // Set a system directly (dev tools, story events like a new crash). v: 0-3 or 'broken' | 'patched' | 'fixed' | 'upgraded'.
+    set(id, v) {
+      const lv = typeof v === 'number' ? clamp(v | 0, 0, 3) : STATES.indexOf(v); if (!byId(id) || lv < 0) return false;
+      if (S && S.f) local()[id] = lv; if (profile) { profile.ship = profile.ship || {}; profile.ship[id] = lv; saveProfile(); } return true;
+    },
+    // Called when a planet is finished: keep its repairs.
+    commit() { if (!profile) return; profile.ship = profile.ship || {}; for (const x of SYSTEMS) profile.ship[x.id] = level(x.id); },
+
+    // ---- the ship dialog (Check at the ship): Bix walks you through the board
+    talk() {
+      const Q = P(), L = api.list().filter(x => x.options.length), nd = needs();
+      const fixable = L.filter(x => x.options.some(o => o.can)), ready = api.ready();
+      const miss = game.missing();
+      if (!fixable.length && !ready) {
+        const parts = miss.length ? `still missing ${listify(miss)}` : '';
+        return [{ w: AI, t: `Diagnostics: ${parts || api.blocking()}${parts ? ". I'd fetch them myself, but... no legs." : ''}` }];
+      }
+      const o = [];
+      if (ready) o.push({ t: 'Launch!', f: () => {
+        const block = Q.ship.canLaunch && Q.ship.canLaunch(S, game); if (block) return [{ w: AI, t: block }];
+        const lt = Q.ship.launchTalk; return [...(lt ? lt(S, game) : []), { w: AI, t: Q.ship.launchLine || 'Engines on. Hold on to your helmet!', f: startLaunch }];
+      } });
+      for (const x of L) o.push({ t: `${x.icon} ${x.name}: ${x.stateLabel.toLowerCase()}${x.level < (nd[x.id] || 0) ? '' : ' (could be better)'}`, f: () => api.ask(x.id) });
+      o.push({ t: 'Not yet.', f: () => null });
+      const head = ready ? (miss.length ? 'We can fly! ' : (Q.ship.ready && !Object.values(local()).length ? Q.ship.ready + ' ' : 'Systems check! ')) + 'Launch, or tinker some more?'
+        : Q.ship.ready && !Object.values(local()).length && !miss.length ? Q.ship.ready : 'Systems board. What shall we fix?';
+      return [{ w: AI, t: head, o }];
+    },
+    ask(id) {
+      const x = byId(id), r = repairs()[id], ops = options(id), o = [];
+      for (const q of ops) {
+        const extra = q.kind === 'fix' ? costList(r.fix).map(c => c.name) : [];
+        o.push({ t: q.kind === 'patch' ? 'Quick patch' : `Proper fix (${listify(extra)})${q.can ? '' : ' - ' + q.why.toLowerCase()}`, f: () => {
+          const res = api.repair(id, q.kind); return [{ w: AI, t: res.ok ? res.text : `${res.text}. ${pick(['Shiny things cost shiny things.', 'Come back with the goods!'])}` }, ...api.talk()];
+        } });
+      }
+      o.push({ t: 'Back', f: () => api.talk() });
+      const fixTo = r.fix ? ` A proper fix with ${listify(costList(r.fix).map(c => c.name))} lasts.` : '';
+      return [{ w: AI, t: `${x.name}: ${x.notes[level(id)]}${level(id) < 1 ? ' A quick patch gets us flying.' : ''}${fixTo}`, o }];
+    },
+  };
+  return api;
+})();
 
 // ===== src/engine/things.js =====
 // =====================================================================
@@ -782,10 +1441,23 @@ const kindOf = o => SW.kinds[o.kind];
 // ---- crate: push it by walking into it. Blocks drone searchlights. Can be reset (no dead ends).
 SW.kinds.crate = {
   verb: 'Push', reach: 55,
-  init(o) { o.r = o.r || 22; o.hx = o.x; o.hy = o.y; o.col = { x: o.x, y: o.y, r: o.r, crate: o }; W.col.push(o.col); },
+  init(o) { o.r = o.r || 22; o.hx = o.x; o.hy = o.y; o.vx = o.vy = 0; o.col = { x: o.x, y: o.y, r: o.r, crate: o }; W.col.push(o.col); },
+  // On ice a shoved crate slides in a straight line until it hits something (or runs onto snow).
+  update(o, dt) {
+    if (!o.vx && !o.vy) return;
+    const steps = Math.ceil(Math.hypot(o.vx, o.vy) * dt / 4);
+    for (let i = 0; i < steps; i++) {
+      const nx = o.x + o.vx * dt / steps, ny = o.y + o.vy * dt / steps;
+      if (!crateFree(o, nx, ny) || (dist(nx, ny, pl.x, pl.y) < o.r + 16 && (pl.x - o.x) * o.vx + (pl.y - o.y) * o.vy > 0)) { o.vx = o.vy = 0; snd('land'); puff(o.x, o.y, '#ffffff', 8, 'dust', 70, 7); break; }
+      o.x = nx; o.y = ny;
+    }
+    o.col.x = o.x; o.col.y = o.y;
+    if (!iceAt(o.x, o.y)) { const v = Math.hypot(o.vx, o.vy), nv = Math.max(0, v - 900 * dt); o.vx *= nv / (v || 1); o.vy *= nv / (v || 1); if (nv < 20) o.vx = o.vy = 0; }
+    if (Math.random() < dt * 25) parts.push({ x: o.x + R(-o.r, o.r), y: o.y, vx: -o.vx * .1, vy: -10, life: .5, max: .5, r: 4, c: '#ffffff', type: 'dust', g: 0 });
+  },
   interact(o) {
     say(AI, [{ t: o.ex || 'A sturdy crate. You can push it by walking into it.', o: [
-      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: AI, t: "You're standing in the way." }]; o.x = o.hx; o.y = o.hy; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
+      { t: 'Shove it back where it started', f: () => { if (dist(o.hx, o.hy, pl.x, pl.y) < o.r + 20) return [{ w: AI, t: "You're standing in the way." }]; o.x = o.hx; o.y = o.hy; o.vx = o.vy = 0; o.col.x = o.x; o.col.y = o.y; puff(o.x, o.y, '#e9d6a6', 10, 'dust', 80, 8); snd('land'); return null; } },
       { t: 'Leave it', f: () => null }] }]);
   },
   draw(o) {
@@ -795,16 +1467,16 @@ SW.kinds.crate = {
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - r + 3, y - r * 1.6 + 3, r * 2 - 6, 4);
   },
 };
-// Called from the player movement: walking into a crate pushes it.
+const crateFree = (o, nx, ny) => !(nx < 60 || ny < 60 || nx > W.w - 60 || ny > W.h - 40 || inWater(nx, ny, o.r) || W.col.some(c => c !== o.col && c.r > 0 && dist(nx, ny, c.x, c.y) < c.r + o.r - 2));
+// Called from the player movement: walking into a crate pushes it. On ice it gets a shove along the main axis and slides.
 function pushCrates(dt) {
   for (const o of W.props) {
-    if (o.kind !== 'crate') continue;
+    if (o.kind !== 'crate' || isFrozen(o) || o.vx || o.vy) continue;
     const dx = o.x - pl.x, dy = o.y - pl.y, d = Math.hypot(dx, dy);
     if (d > o.r + 20 || (dx * pl.dx + dy * pl.dy) / (d || 1) < .6) continue;
+    if (iceAt(o.x, o.y)) { const ax = Math.abs(dx) > Math.abs(dy); o.vx = ax ? Math.sign(dx) * 330 : 0; o.vy = ax ? 0 : Math.sign(dy) * 330; snd('hop'); continue; }
     const sp = 150 * dt, nx = o.x + pl.dx * sp, ny = o.y + pl.dy * sp;
-    if (nx < 60 || ny < 60 || nx > W.w - 60 || ny > W.h - 40) continue;
-    if (W.col.some(c => c !== o.col && c.r > 0 && dist(nx, ny, c.x, c.y) < c.r + o.r - 2)) continue;
-    if (inWater(nx, ny, o.r)) continue;
+    if (!crateFree(o, nx, ny)) continue;
     o.x = nx; o.y = ny; o.col.x = nx; o.col.y = ny; o.moved = true;
     if (Math.random() < dt * 10) puff(o.x - pl.dx * o.r, o.y, '#e9d6a6', 1, 'dust', 30, 5);
   }
@@ -813,11 +1485,12 @@ function pushCrates(dt) {
 // ---- plate: pressed by a crate, the player, or the companion sitting on it.
 SW.kinds.plate = {
   verb: 'Sit, Nibbles!',
-  canInteract: () => W.companion && W.companion.mode === 'pal',
+  // heavy: true = only a crate is heavy enough (not you, not the companion)
+  canInteract: o => !o.heavy && W.companion && W.companion.mode === 'pal',
   init(o) { o.r = 24; },
   update(o) {
     const c = W.companion;
-    o.down = dist(pl.x, pl.y, o.x, o.y) < o.r || W.props.some(k => k.kind === 'crate' && dist(k.x, k.y, o.x, o.y) < o.r + 6) || !!(c && c.sit === o && dist(c.x, c.y, o.x, o.y) < 14);
+    o.down = (!o.heavy && dist(pl.x, pl.y, o.x, o.y) < o.r) || W.props.some(k => k.kind === 'crate' && !k.vx && !k.vy && dist(k.x, k.y, o.x, o.y) < o.r + 6) || !!(!o.heavy && c && c.sit === o && dist(c.x, c.y, o.x, o.y) < 14);
     o.verb = c && c.sit === o ? `Come, ${c.name}!` : `Sit, ${c ? c.name : ''}!`;
   },
   interact(o) {
@@ -827,7 +1500,8 @@ SW.kinds.plate = {
   },
   draw(o) {
     const { x, y } = o; ctx.fillStyle = 'rgba(35,25,60,.2)'; ell(x, y + 2, 28, 12); ctx.fill();
-    ell(x, y, 26, 11); fs('#8b90a8'); ell(x, y - (o.down ? 1 : 5), 18, 7); fs(o.down ? '#7dde7d' : '#ffd84d');
+    ell(x, y, 26, 11); fs('#8b90a8'); ell(x, y - (o.down ? 1 : 5), 18, 7); fs(o.down ? '#7dde7d' : o.heavy ? '#ff9f43' : '#ffd84d');
+    if (o.heavy && !o.down) { ctx.fillStyle = OL; font(11); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('▼', x, y - 5); }
   },
 };
 
@@ -847,8 +1521,9 @@ SW.kinds.gate = {
   interact(o) { S.f['read_' + o.id] = true; say(AI, [o.open ? (o.exOpen || 'The gate is open.') : (o.ex || 'A gate. Those stone plates nearby must open it.')]); },
   draw(o) {
     const f = o.f, a0 = f.ga - f.gw, a1 = f.ga + f.gw, p0 = { x: f.x + Math.cos(a0) * f.r, y: f.y + Math.sin(a0) * f.r }, p1 = { x: f.x + Math.cos(a1) * f.r, y: f.y + Math.sin(a1) * f.r };
-    for (const p of [p0, p1]) { shadow(p.x, p.y + 2, 14); rr(p.x - 9, p.y - 62, 18, 62, 5); fs('#a58c6a'); circ(p.x, p.y - 66, 9); fs('#ffd84d'); }
-    if (!o.open) { ctx.lineWidth = 5; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.lineWidth = 3; ctx.strokeStyle = '#7a9a55'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.strokeStyle = OL; }
+    const cl = o.colors || ['#a58c6a', '#ffd84d', '#7a9a55']; // post, knob, bars (o.colors lets a planet re-tint it, e.g. an ice gate)
+    for (const p of [p0, p1]) { shadow(p.x, p.y + 2, 14); rr(p.x - 9, p.y - 62, 18, 62, 5); fs(cl[0]); circ(p.x, p.y - 66, 9); fs(cl[1]); }
+    if (!o.open) { ctx.lineWidth = 5; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.lineWidth = 3; ctx.strokeStyle = cl[2]; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(p0.x, p0.y - 14 - i * 16); ctx.lineTo(p1.x, p1.y - 14 - i * 16); ctx.stroke(); } ctx.strokeStyle = OL; }
   },
 };
 function gatePos(f) { return { x: f.x + Math.cos(f.ga) * f.r, y: f.y + Math.sin(f.ga) * f.r }; }
@@ -890,6 +1565,49 @@ function sightBlocked(ax, ay, bx, by) {
   return false;
 }
 
+// ---- frozen things. Any prop (and the companion or rival) can be frozen: frozen: true or frozen: s => bool.
+//      Frozen things can't be used or pushed. The Heat Lamp (or E with the lamp) melts them for good (flag melt_<id>),
+//      then o.onMelt(s, g, o) runs. Without the lamp, Bix says o.frozenText.
+const isFrozen = o => !!(o && S && (typeof o.frozen === 'function' ? o.frozen(S) : o.frozen) && !S.f['melt_' + o.id]);
+function melt(o) {
+  if (!isFrozen(o)) return false;
+  S.f['melt_' + o.id] = true; snd('melt'); puff(o.x, o.y - 20, '#ffffff', 16, 'smoke', 70, 12); burst(o.x, o.y - 30, '#7ff5ff', 14, 120);
+  floatText(o.meltText || 'Melted!', '#ffb347', o.x, o.y - 70);
+  if (o.onMelt) o.onMelt(S, game, o);
+  return true;
+}
+function frozenTouch(o) {
+  if (hasGadget('heatlamp')) return melt(o);
+  say(AI, [o.frozenText || "Frozen solid. If only we had something warm. A lamp. A hug. A very small sun."]);
+}
+// The ice shell drawn over a frozen thing (r = o.iceR || o.r || 24).
+function drawFrozen(o) {
+  const r = o.iceR || (o.r || 24) + 8, h = o.iceH || r * 2.2, x = o.x, y = o.y + 6;
+  ctx.globalAlpha = .62; rr(x - r, y - h, r * 2, h, 10); fs('#bfe9ff'); ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - r + 8, y - h + 12); ctx.lineTo(x - r + 8, y - h * .45); ctx.moveTo(x - r + 16, y - h + 10); ctx.lineTo(x - r + 26, y - h + 10); ctx.stroke();
+  ctx.strokeStyle = OL; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { const ix = x - r * .5 + i * r * .5; ctx.beginPath(); ctx.moveTo(ix - 4, y - h); ctx.lineTo(ix, y - h + 10 + (i % 2) * 6); ctx.lineTo(ix + 4, y - h); ctx.fillStyle = '#e6f8ff'; ctx.fill(); ctx.stroke(); }
+  ctx.lineWidth = 3; if (dist(pl.x, pl.y, x, y) < 200) sparkle(x + r - 6, y - h + 6, x);
+}
+
+// ---- iceblock: a block of ice. Solid until melted. Can hold loot (gives: { item: n }) shown inside (o.inside = icon).
+//      Used for ice walls, frozen treasure and frozen ship parts.
+SW.kinds.iceblock = {
+  verb: 'Melt', reach: 70,
+  canInteract: o => isFrozen(o),
+  init(o) { o.frozen = true; o.r = o.r || 26; o.col = { x: o.x, y: o.y, r: o.r * .9 }; W.col.push(o.col); o.onMelt = o.onMelt || ((s, g) => { for (const [k, n] of Object.entries(o.gives || {})) g.give(k, n); if (o.found) g.say(g.ai, [o.found]); }); },
+  update(o) { o.col.r = isFrozen(o) ? o.r * .9 : 0; },
+  draw(o) {
+    const { x, y, r } = o;
+    if (!isFrozen(o)) { ctx.fillStyle = 'rgba(90,160,220,.35)'; ell(x, y, r * .9, r * .35); ctx.fill(); return; }
+    shadow(x, y + 3, r * 1.1);
+    const h = r * 1.5; rr(x - r, y - h, r * 2, h, 9); fs('#a9dcf5');
+    ctx.fillStyle = '#d6f1ff'; rr(x - r + 4, y - h + 4, r * 2 - 8, h * .45, 6); ctx.fill();
+    if (o.inside) { ctx.globalAlpha = .75; icon(o.inside, x, y - h * .48, o.insideCol); ctx.globalAlpha = 1; }
+    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - r + 7, y - h + 8); ctx.lineTo(x - r + 7, y - 8); ctx.stroke(); ctx.strokeStyle = OL;
+    if (dist(pl.x, pl.y, x, y) < 220) sparkle(x + r - 5, y - h + 4, x);
+  },
+};
+
 // ---- pad: a launch pad. Found by walking near it; then hop between found pads (fast travel).
 SW.kinds.pad = {
   verb: 'Travel', reach: 60,
@@ -911,6 +1629,327 @@ function travel(p) {
   pl.x = p.x; pl.y = p.y + 45; cam.x = pl.x; cam.y = pl.y;
   if (W.companion && (W.companion.mode === 'pal' || W.companion.mode === 'follow')) { W.companion.x = pl.x - 40; W.companion.y = pl.y + 10; W.companion.sit = null; }
   puff(pl.x, pl.y, '#7ff5ff', 14, 'dust', 90, 9); snd('land');
+}
+
+// ===== src/engine/dev.js =====
+// =====================================================================
+//  DEV MODE: a testing panel, cheats and a hidden sandbox map.
+//  OFF by default. Turn it on with ?dev in the URL (index.html?dev or
+//  dev.html?dev), or set DEV_MODE = true below while working.
+//  When off, nothing here runs and nothing shows: only SW.dev = { on: false }.
+//
+//  ` (backquote) or the DEV badge   open / close the panel
+//  Alt + click on the world          teleport there
+//  Everything else is a button in the panel. Scripts can use SW.dev too:
+//    SW.dev.tp('village') · give('glims', 50) · gadget('hopboots') · flag('beaconOff', true)
+//    preset(3) · sandbox() · skipIntro() · ship('engine', 0)
+//
+//  Chapter presets: a planet can add SW.devPresets.<planetId> = [{ title, inv, f, gadgets,
+//  companion, rival, at }]. Jumping to preset N applies presets 1..N in order.
+//  Ship systems come from SW.shipSystems (src/engine/ship.js) when it is loaded.
+// =====================================================================
+const DEV_MODE = false; // true = always on (never commit it switched on)
+SW.devPresets = SW.devPresets || {};
+SW.dev = { on: DEV_MODE || /[?&#]dev\b/i.test(location.search + location.hash) };
+
+// Verdalis: jump to the start of each chapter (chapter 1 is a fresh start).
+SW.devPresets.verdalis = [
+  { title: 'Ch.2 Friends of Verdalis', inv: { scrap: 3, claw: 1, glims: 10 }, f: { introDone: true, claw: true, metMoru: true }, at: 'village' },
+  { title: 'Ch.3 The Junk King', inv: { coil: 1 }, f: { pip: 2, grob: 2, boots: true, open_g_grove: true }, gadgets: ['hopboots'], companion: 'pal', at: { at: 'camp', r: 380, toward: 'crystal' } },
+  { title: 'Ch.4 Escape (all parts)', inv: { fuel: 1, chip: 1 }, f: { read_note: true, beaconOff: true, got_stash: true }, rival: 'home', at: { at: 'crash', dx: 120, dy: 120 } },
+];
+
+// ---------------------------------------------------------------- the sandbox (never in SW.planets, so never in normal play)
+SW.devSandbox = {
+  id: 'devsandbox', name: 'Dev Sandbox', title: 'Test Field', seed: 3, size: { w: 1600, h: 1200 },
+  globe: ['#9bd56b', '#e7cdf0', '#5cc8e8', '#ffd84d'],
+  points: {
+    center: { x: 800, y: 600 }, dock: { x: 300, y: 950 }, pen: { x: 1250, y: 300 }, pit: { x: 1250, y: 880 }, watch: { x: 400, y: 300 },
+    puzzle: { x: 800, y: 250 }, nest: { x: 240, y: 560 }, den: { x: 620, y: 1060 }, gems: { x: 1460, y: 600 }, pond: { x: 520, y: 780 },
+  },
+  base: { ground: '#9bd56b', ground2: '#a6db74', outside: '#3f8f5c', tuft: '#6fb04f', flowers: .3, scatter: [['tree', .25, 26, 36], ['rock', .1, 12, 22], ['mush', .05, 16, 22]], border: 'tree' },
+  regions: [{ id: 'gems', at: 'gems', r: 210, ground: '#e7cdf0', edge: '#d6b2e4', spread: 120, blobs: 5, tuft: '#c9a2d8', scatter: [['spire', .5, 18, 28]] }],
+  scatter: { tries: 260 },
+  tufts: 500,
+  paths: [['dock', 'center', -60], ['center', 'puzzle', 0], ['center', 'gems', 40]],
+  plazas: [{ at: 'center', r: 110 }],
+  water: [{ at: 'pond', blobs: [[0, 0, 80], [60, 20, 60]], pads: [[-20, 10]] }],
+  chasms: [{ id: 'pit', at: 'pit', r: 150, floor: '#cdbb9a', entry: 'center' }],
+  clear: [['center', 220], ['dock', 200], ['pen', 190], ['puzzle', 190], ['watch', 210], ['nest', 130], ['den', 130], ['gems', 120], [{ x: 1000, y: 800 }, 60]],
+  fences: [{ id: 'pen', at: 'pen', r: 100, gate: 'center' }],
+  mapLabels: [['Center', { at: 'center', dy: 150 }], ['Ship', { at: 'dock', dy: 100 }], ['Gate pen', { at: 'pen', dy: -130 }], ['Chasm', 'pit'], ['Drone', { at: 'watch', dy: -120 }], ['Switches', { at: 'puzzle', dy: -110 }], ['Nest', 'nest'], ['Rival', 'den'], ['Crystals', 'gems']],
+  ambient: [{ type: 'butterflies', at: 'center', n: 5, spread: 250 }],
+  items: {
+    glims: { name: 'glims', icon: 'star', money: true },
+    gem: { name: 'crystal', icon: 'gem', col: '#ff9ae6' },
+    berry: { name: 'berry', icon: 'berry', col: '#7ff5ff' },
+    bolt: { name: 'Test bolt', part: true },
+    key: { name: 'Test key', key: true },
+  },
+  hud: ['glims', 'gem', 'berry'],
+  pickups: [
+    { id: 'glim', look: 'glim', item: 'glims', n: 10, near: 'center', rad: 520, min: 160, c: '#ffd84d', label: () => '+1 ✦' },
+    { id: 'pitglim', look: 'glim', item: 'glims', pos: { at: 'pit', dx: 0, dy: 20 }, c: '#ffd84d', label: () => 'Glim inside the chasm!' },
+    { id: 'gem', look: 'gem', item: 'gem', n: 4, near: 'gems', rad: 140, min: 30, c: '#ff7ad9' },
+    { id: 'bush', look: 'berrybush', item: 'berry', n: 2, near: 'nest', rad: 130, min: 70, stays: true, c: '#7ff5ff' },
+    { id: 'penkey', look: 'gem', item: 'key', pos: 'pen', c: '#7ff5ff', label: () => 'Test key (inside the gate)' },
+  ],
+  digs: [{ x: 300, y: 450 }, { x: 160, y: 700 }],
+  ship: { pos: 'dock', ang: 1.25, parts: { bolt: 1 }, ready: 'Test bolt aboard. Launch to test the ending screen.' },
+  npcs: [
+    { id: 'trader', name: 'Test Trader', pos: { at: 'center', dx: 90, dy: 30 }, look: { col: '#ffb347', acc: 'trader' },
+      shop: { hello: 'Dev shop! Everything is cheap.', sells: { bolt: { price: 5 } }, buys: { gem: { price: 4 }, berry: { price: 1 } } } },
+    { id: 'tester', name: 'Test Blib', pos: { at: 'center', dx: -90, dy: 30 }, look: { col: '#7fc6ff', acc: 'elder' } },
+    { id: 'kid', name: 'Test Kid', pos: { at: 'center', dx: 0, dy: -60 }, look: { col: '#ff8fb1', kid: true }, wander: { at: 'center', r: 120 } },
+  ],
+  companion: { id: 'pal', name: 'Fluff', style: 'fluff', look: { col: '#ff9f43' }, pos: 'nest', mode: 'lost', digs: 5,
+    onTouch(s, g, c) { s.f.palFound = true; g.setCompanion('pal'); g.sfx('squeak'); g.toast('Fluff is your pal now (digs, sits on plates)'); } },
+  // rival: added when the sandbox starts, if a rival look exists (Verdalis brings 'junkking')
+  patrols: [{ around: 'watch', r: 80, speed: .8, a: 0, cone: 105, spread: .42 }],
+  patrolsOff: s => !!s.f.dronesOff,
+  patrolToss: { at: 'watch', r: 280, toward: 'center' },
+  spottedText: 'ZAP! The test drone saw you.',
+  props: [
+    // gate puzzle: push the crate onto the plate (or send Fluff to sit on it)
+    { id: 'g_pen', kind: 'gate', fence: 'pen', name: 'Test gate', plates: ['p_pen'], opened: 'Test gate open!', ex: 'Push the crate onto the plate.' },
+    { id: 'p_pen', kind: 'plate', name: 'Test plate', pos: { x: 1090, y: 430 } },
+    { id: 'c_pen', kind: 'crate', name: 'Crate', pos: { x: 1000, y: 330 } },
+    // switch puzzle: red, green, blue opens the chest
+    { id: 'note', kind: 'note', name: 'Test note', pos: { at: 'puzzle', dx: -120, dy: 60 }, text: ['Order: RED, GREEN, BLUE.'] },
+    { id: 'sw_r', kind: 'switch', group: 'test', k: 'r', c: '#ff6b6b', name: 'Red switch', pos: { at: 'puzzle', dx: -55, dy: 20 } },
+    { id: 'sw_g', kind: 'switch', group: 'test', k: 'g', c: '#7dde7d', name: 'Green switch', pos: { at: 'puzzle', dx: 0, dy: 40 } },
+    { id: 'sw_b', kind: 'switch', group: 'test', k: 'b', c: '#5ec8ff', name: 'Blue switch', pos: { at: 'puzzle', dx: 55, dy: 20 } },
+    { id: 'chest', kind: 'chest', name: 'Test chest', pos: { at: 'puzzle', dx: 0, dy: -50 }, opens: s => !!s.f.testSolved, gives: 'bolt' },
+    // stealth: a drone, a crate to hide behind, tall grass
+    { id: 'c_cov', kind: 'crate', name: 'Crate', pos: { at: 'watch', dx: 150, dy: 60 } },
+    { id: 'grass', kind: 'cover', pos: { at: 'watch', dx: -150, dy: 40 } },
+    { id: 'log', kind: 'search', art: 'log', name: 'Test log', pos: { x: 1000, y: 800 }, gives: { glims: 20, gem: 1 }, found: 'Twenty glims and a crystal.' },
+    { id: 'rock', kind: 'sign', art: 'rock', name: 'Test sign', pos: { at: 'center', dx: -170, dy: -140 }, r: 26, c: '#a9a3c2', solid: 18 },
+    // pads: all four are fast-travel targets once found (the dev panel can mark them found)
+    { id: 'pad_center', kind: 'pad', name: 'Launch pad: Center', pos: { at: 'center', dx: 0, dy: 140 } },
+    { id: 'pad_dock', kind: 'pad', name: 'Launch pad: Ship', pos: { at: 'dock', dx: 150, dy: 120 } },
+    { id: 'pad_pit', kind: 'pad', name: 'Launch pad: Chasm', pos: { x: 1060, y: 1100 } },
+    { id: 'pad_pen', kind: 'pad', name: 'Launch pad: Gate pen', pos: { x: 1470, y: 180 } },
+  ],
+  puzzles: { test: { code: 'rgb', solved: s => !!s.f.testSolved, onSolve(s, g) { s.f.testSolved = true; g.toast('Switch puzzle solved: the chest is open'); g.sfx('quest'); } } },
+  intro: { lines: ['Dev sandbox. Every engine kind is here: crate, plate, gate, switches, chest, note, drone, cover, chasm, pads, shop, companion, digs.'],
+    hint: 'Press ` for the dev panel. Alt + click teleports.' },
+  chapters: [{ title: 'Sandbox', done: () => false }],
+  goals: s => ({ t: s.inv.bolt ? 'Sandbox: launch from the ship to test the ending' : 'Sandbox: test anything (` = dev panel)', o: null }),
+  log: s => [['Gate open', !!s.f.open_g_pen], ['Switches solved', !!s.f.testSolved], ['Fluff found', !!s.f.palFound]],
+  talk: {
+    tester: (s, g) => ['Hello! I test dialogue. {name} is the hero.', { t: 'Pick a tone:', o: [
+      { t: 'A kind answer', tone: 'kind', f: () => ['Counted as kind.'] },
+      { t: 'A cheeky answer', tone: 'cheeky', f: () => ['Counted as cheeky.'] },
+      { t: 'Give me 50 glims', f: () => { g.give('glims', 50); return null; } },
+      { t: 'Bye', f: () => null }] }],
+    kid: () => [pick(['I wander around!', 'Tag, you are it.'])],
+    rock: () => ['A test sign. Signs show talk[id].'],
+    testrival: (s, g) => [g.rival.mode === 'sleep' ? 'Zzz... (asleep. Use the dev panel to set rival: chase)' : 'Hmph. A test rival.'],
+  },
+  ending: { title: 'Sandbox complete', rivalCameo: false, lines: () => ['The ending screen works.', 'Any key returns to the title.'] },
+};
+
+if (SW.dev.on) {
+(() => {
+  const D = SW.dev, cheat = { ghost: false, noclip: false, speed: 1 };
+  Object.assign(D, { cheat });
+  const P = () => G.P, inPlay = () => !!(W && S && G.state === 'play');
+  const posOf = spec => { if (!spec) return null; if (typeof spec === 'object' && 'x' in spec && !('at' in spec)) return spec; return at(spec); };
+
+  // ------------------------------------------------ actions (also usable from the console or tests)
+  D.tp = (spec, dy = 0) => {
+    if (!W) return false; const p = posOf(spec); if (!p) return false;
+    pl.x = clamp(p.x, 45, W.w - 45); pl.y = clamp(p.y + dy, 45, W.h - 30); pl.hop = null; pl.z = 0; moveT = pend = null; cam.x = pl.x; cam.y = pl.y;
+    const c = W.companion; if (c && (c.mode === 'pal' || c.mode === 'follow')) { c.x = pl.x - 40; c.y = pl.y + 10; c.sit = null; }
+    puff(pl.x, pl.y, '#7ff5ff', 10, 'dust', 80, 8); return true;
+  };
+  D.give = (k, n = 1) => { if (!S) return; S.inv[k] = Math.max(0, (S.inv[k] || 0) + n); refresh(); };
+  D.flag = (k, v = true) => { if (!S) return; if (v === undefined || v === null) delete S.f[k]; else S.f[k] = v; refresh(); };
+  D.gadget = (id, on = true) => {
+    const g = profile.gadgets; if (on && !g.includes(id)) g.push(id); if (!on) profile.gadgets = g.filter(x => x !== id);
+    saveProfile(); refresh();
+  };
+  D.skipIntro = () => {
+    if (!W || G.state !== 'intro') return;
+    const sp = at(W.P.ship.pos); Object.assign(W.ship, { x: sp.x, y: sp.y, ang: W.P.ship.ang ?? 1.25, landed: true });
+    S.f.introDone = true; dlg = null; G.state = 'play'; pl.hidden = false; D.tp({ x: sp.x + 70, y: sp.y + 70 }); refresh();
+  };
+  D.start = (Pl, fresh = true) => {
+    if (!Pl) return; initAudio(); if (fresh) store.del(planetKey(Pl.id)); startPlanet(Pl, fresh); if (fresh) D.skipIntro(); refresh();
+  };
+  D.sandbox = () => {
+    const sb = SW.devSandbox;
+    if (SW.looks.junkking && !sb.rival) sb.rival = { id: 'testrival', name: 'Test Rival', style: 'junkking', home: 'den', mode: 'sleep', tag: '#c6ff7a',
+      chase: { speed: 170, penalty: 3, timeout: 25, safe: [{ at: 'center', r: 160, why: 'center' }], onEnd(why, s, g) { s.f.chase = false; g.toast('Chase ended: ' + why); } } };
+    D.start(sb, true);
+  };
+  D.preset = n => { // jump to the start of chapter n+1 of the current planet
+    const L = SW.devPresets[P() && P().id]; if (!L || !inPlay()) return false;
+    let dest = null;
+    for (const p of L.slice(0, n)) {
+      for (const [k, v] of Object.entries(p.inv || {})) {
+        S.inv[k] = Math.max(S.inv[k] || 0, v);
+        const it = W.P.items[k]; if (it && (it.part || it.key)) for (const i of W.items) if (i.item === k) i.taken = true; // no duplicates left lying around
+      }
+      Object.assign(S.f, p.f || {});
+      for (const g of p.gadgets || []) if (!profile.gadgets.includes(g)) profile.gadgets.push(g);
+      if (p.companion && W.companion) game.setCompanion(p.companion);
+      if (p.rival && W.rival) game.setRival(p.rival);
+      if (p.at) dest = p.at;
+    }
+    saveProfile(); if (dest) D.tp(dest); refresh(); return true;
+  };
+  D.ship = (id, v) => { const sh = SW.shipSystems; if (!sh || !sh.set) return false; const r = sh.set(id, v); refresh(); return r; };
+  D.revealMap = () => { if (W) W.seen.fill(1); };
+  D.allPads = () => { if (!inPlay()) return; for (const o of W.props) if (o.kind === 'pad') S.f['pad_' + o.id] = true; refresh(); };
+  D.allParts = () => { if (!inPlay()) return; for (const [k, n] of Object.entries(W.P.ship.parts)) S.inv[k] = Math.max(S.inv[k] || 0, n); refresh(); };
+  D.wipeSaves = () => {
+    try { Object.keys(localStorage).filter(k => k.startsWith('spacewanderer.')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    loadProfile(); toTitle(); dlg = null; refresh();
+  };
+
+  // ------------------------------------------------ cheats: wrap engine functions (no edits to the engine files)
+  addEventListener('load', () => {
+    const upd = update, col = collide;
+    update = dt => {
+      if (cheat.ghost && pl) pl.inv = Math.max(pl.inv, .3);
+      upd(dt * cheat.speed);
+      if (profile && profile.done.devsandbox) { delete profile.done.devsandbox; delete profile.repBy.devsandbox; saveProfile(); } // the sandbox never counts
+    };
+    const endC = endContinue; endContinue = () => G.P === SW.devSandbox ? toTitle() : endC();
+    collide = (o, r) => { if (cheat.noclip && o === pl) { o.x = clamp(o.x, 45, W.w - 45); o.y = clamp(o.y, 45, W.h - 30); return; } col(o, r); };
+    build(); setInterval(status, 250);
+  });
+
+  // ------------------------------------------------ input: ` toggles, Alt+click teleports
+  addEventListener('keydown', e => {
+    if (e.code !== 'Backquote' || e.target.tagName === 'INPUT') return;
+    e.preventDefault(); e.stopImmediatePropagation(); toggle();
+  }, true);
+  document.getElementById('c').addEventListener('pointerdown', e => {
+    if (!e.altKey || !inPlay()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    D.tp({ x: (e.clientX - VW / 2) / ZOOM + cam.x, y: (e.clientY - VH / 2) / ZOOM + cam.y });
+  }, true);
+
+  // ------------------------------------------------ the panel (plain DOM on top of the canvas)
+  const css = document.createElement('style');
+  css.textContent = `#dev{position:fixed;left:8px;top:112px;width:300px;max-height:calc(100vh - 124px);overflow:auto;z-index:9;background:rgba(20,15,43,.94);color:#eee;font:12px/1.35 Consolas,Menlo,monospace;border:2px solid #7ff5ff;border-radius:10px;padding:8px;touch-action:pan-y;user-select:text;-webkit-user-select:text;display:none}
+#dev.open{display:block}#dev h4{margin:8px 0 3px;color:#7ff5ff;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+#dev button{font:inherit;background:#3b2a6b;color:#fff;border:1px solid #7f6bd6;border-radius:5px;padding:2px 6px;margin:1px;cursor:pointer}#dev button:hover{background:#56409a}
+#dev button.on{background:#2f7d4f;border-color:#7dde7d}#dev select,#dev input{font:inherit;background:#120d26;color:#fff;border:1px solid #7f6bd6;border-radius:4px;padding:1px 3px;max-width:100%}
+#dev .row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}#dev .k{flex:1;min-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#dev .dim{color:#9a92b8}#dev .st{color:#ffd84d;white-space:pre-wrap}
+#devBadge{position:fixed;left:8px;bottom:8px;z-index:9;font:bold 11px Consolas,monospace;background:#ff5d5d;color:#fff;border-radius:6px;padding:3px 7px;cursor:pointer;opacity:.85}`;
+  document.head.appendChild(css);
+  const box = document.createElement('div'); box.id = 'dev'; document.body.appendChild(box);
+  const badge = document.createElement('div'); badge.id = 'devBadge'; badge.textContent = 'DEV `'; badge.title = 'Dev panel (`)'; badge.onclick = () => toggle(); document.body.appendChild(badge);
+  for (const ev of ['keydown', 'keyup']) box.addEventListener(ev, e => { if (e.code !== 'Backquote') e.stopPropagation(); }); // typing in the panel never moves the hero
+  box.addEventListener('pointerdown', e => e.stopPropagation());
+  let statusEl = null, pickT = '';
+  function toggle() { box.classList.toggle('open'); if (box.classList.contains('open')) build(); }
+  D.panel = toggle;
+  function refresh() { if (box.classList.contains('open')) build(); }
+
+  const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) n.append(k); return n; };
+  const btn = (t, f, on) => el('button', { textContent: t, className: on ? 'on' : '', onclick: () => { f(); refresh(); } });
+  const row = (...kids) => el('div', { className: 'row' }, ...kids);
+  const h = t => el('h4', { textContent: t });
+  const sel = (opts, cur, f) => { const s = el('select'); for (const [v, t] of opts) s.append(el('option', { value: v, textContent: t, selected: String(v) === String(cur) })); s.onchange = () => { f(s.value); refresh(); }; return s; };
+  let armed = null; // two-click confirm for destructive buttons
+  const sure = (t, f) => btn(armed === t ? 'Sure? click again' : t, () => { if (armed === t) { armed = null; f(); } else { armed = t; setTimeout(() => { if (armed === t) { armed = null; refresh(); } }, 2500); } });
+
+  function status() {
+    if (!statusEl || !box.classList.contains('open')) return;
+    let t = `state: ${G.state}`;
+    if (W && S) t += `  ·  ${W.P.id}  ch ${chapterNow()}\npos: ${pl.x | 0}, ${pl.y | 0}${near ? '  ·  near: ' + (near.id || near.name || near.kind) : ''}\ngoal: ${goal().t}`;
+    statusEl.textContent = t;
+  }
+
+  function build() {
+    box.textContent = ''; statusEl = el('div', { className: 'st' }); box.append(row(el('b', { textContent: 'DEV MODE', style: 'color:#ff5d5d' }), el('span', { className: 'dim', textContent: '` close · Alt+click teleport' })), statusEl);
+    status();
+    // ---- planets
+    box.append(h('Planet'));
+    const pr = row(); for (const p of SW.planets) pr.append(btn(`${p.name} (new)`, () => D.start(p, true)));
+    pr.append(btn('Sandbox', D.sandbox)); box.append(pr);
+    box.append(row(
+      W ? btn('Restart planet', () => D.start(W.P, true)) : '', G.state === 'intro' ? btn('Skip intro', D.skipIntro) : '',
+      inPlay() ? btn('Save now', savePlanet) : '', inPlay() ? btn('Win (launch)', () => { dlg = null; startLaunch(); }) : '',
+      btn('Title', () => { toTitle(); dlg = null; }), sure('Wipe all saves', D.wipeSaves)));
+    if (!inPlay()) { box.append(h('Gadgets (profile)'), gadgetRow(), shipBox()); return; }
+    const Pl = W.P;
+    // ---- chapters / presets
+    const L = SW.devPresets[Pl.id];
+    box.append(h(`Chapters (now ${chapterNow()}/${Pl.chapters.length})`));
+    box.append(el('div', { className: 'dim', textContent: Pl.chapters.map((c, i) => `${c.done(S, game) ? '✓' : '·'} ${i + 1} ${c.title}`).join('\n'), style: 'white-space:pre' }));
+    if (L) { const r = row(el('span', { textContent: 'jump:' })); L.forEach((p, i) => r.append(btn(p.title, () => D.preset(i + 1)))); box.append(r); }
+    // ---- teleport
+    box.append(h('Teleport'));
+    const dests = [
+      ...Object.keys(Pl.points).map(k => [`pt:${k}`, `point · ${k}`]),
+      ...W.props.filter(o => o.kind === 'pad').map(o => [`prop:${o.id}`, `pad · ${o.name.replace('Launch pad: ', '')}`]),
+      ...W.npcs.map(n => [`npc:${n.id}`, `npc · ${n.name}`]),
+      ['ship', 'ship'], W.companion && ['comp', `companion · ${W.companion.name}`], W.rival && ['rival', `rival · ${W.rival.name}`],
+      ...W.props.filter(o => o.kind !== 'pad' && o.kind !== 'cover').map(o => [`prop:${o.id}`, `prop · ${o.name || o.id}`]),
+    ].filter(Boolean);
+    if (!dests.some(d => d[0] === pickT)) pickT = dests[0][0];
+    const go = () => { const [a, b] = pickT.split(':'); const o = a === 'pt' ? at(b) : a === 'npc' ? game.npc(b) : a === 'prop' ? game.prop(b) : a === 'ship' ? W.ship : a === 'comp' ? W.companion : W.rival; D.tp(o, a === 'pt' ? 0 : a === 'ship' ? 110 : 45); };
+    box.append(row(sel(dests, pickT, v => { pickT = v; go(); }), btn('Go', go)), row(btn('Find all pads', D.allPads), btn('Reveal map', D.revealMap)));
+    // ---- items
+    box.append(h('Items'));
+    for (const [k, it] of Object.entries(Pl.items)) {
+      const n = S.inv[k] || 0;
+      box.append(row(el('span', { className: 'k', textContent: `${it.name}${it.part ? ' (part)' : it.key ? ' (key)' : ''}: ${n}` }), btn('-1', () => D.give(k, -1)), btn('+1', () => D.give(k, 1)), it.money ? btn('+50', () => D.give(k, 50)) : ''));
+    }
+    box.append(row(btn('All ship parts', D.allParts)));
+    // ---- gadgets
+    box.append(h('Gadgets'), gadgetRow());
+    // ---- actors
+    if (W.companion || W.rival) {
+      box.append(h('Actors'));
+      if (W.companion) box.append(row(el('span', { className: 'k', textContent: W.companion.name }), sel(['lost', 'follow', 'pal', 'home'].map(m => [m, m]), W.companion.mode, v => { game.setCompanion(v); if (v !== 'lost' && v !== 'home') { W.companion.x = pl.x - 40; W.companion.y = pl.y + 10; } })));
+      if (W.rival) box.append(row(el('span', { className: 'k', textContent: W.rival.name }), sel(['sleep', 'awake', 'chase', 'retreat', 'home'].map(m => [m, m]), W.rival.mode, v => game.setRival(v))));
+    }
+    // ---- flags
+    box.append(h(`Flags (${Object.keys(S.f).length})`));
+    for (const [k, v] of Object.entries(S.f).sort()) {
+      const r = row(el('span', { className: 'k', title: k, textContent: `${k} = ${JSON.stringify(v)}` }));
+      if (typeof v === 'boolean') r.append(btn(v ? 'off' : 'on', () => D.flag(k, !v)));
+      if (typeof v === 'number') r.append(btn('-', () => D.flag(k, v - 1)), btn('+', () => D.flag(k, v + 1)));
+      r.append(btn('×', () => D.flag(k, null))); box.append(r);
+    }
+    const inp = el('input', { placeholder: 'flag=value  (true, 2, "text")', style: 'flex:1' });
+    const setF = () => { const m = inp.value.match(/^\s*([\w$]+)\s*(?:=\s*(.*))?$/); if (!m) return; let v = true; if (m[2] !== undefined && m[2] !== '') { try { v = JSON.parse(m[2]); } catch (e) { v = m[2]; } } D.flag(m[1], v); };
+    inp.onkeydown = e => { if (e.key === 'Enter') setF(); };
+    box.append(row(inp, btn('Set', setF)));
+    // ---- ship systems
+    box.append(shipBox());
+    // ---- cheats
+    box.append(h('Cheats'), row(
+      btn('Ghost', () => { cheat.ghost = !cheat.ghost; }, cheat.ghost), btn('No-clip', () => { cheat.noclip = !cheat.noclip; }, cheat.noclip),
+      el('span', { textContent: 'speed' }), sel([[0, 'pause'], [.25, '¼×'], [1, '1×'], [2, '2×'], [4, '4×']], cheat.speed, v => { cheat.speed = +v; }),
+      btn('Close dialog', () => { dlg = null; }), btn('Hint ready', () => { hintCD = 0; })));
+  }
+  function gadgetRow() {
+    const r = row(); for (const [id, gd] of Object.entries(SW.gadgets)) r.append(btn(gd.name, () => D.gadget(id, !hasGadget(id)), hasGadget(id)));
+    r.append(btn('All', () => Object.keys(SW.gadgets).forEach(id => D.gadget(id, true)))); return r;
+  }
+  function shipBox() {
+    const sh = SW.shipSystems, b = el('div'); b.append(h('Ship systems'));
+    if (!sh || !sh.list) { b.append(el('div', { className: 'dim', textContent: 'ship.js not loaded yet (SW.shipSystems).' })); return b; }
+    let L = []; try { L = sh.list() || []; } catch (e) { b.append(el('div', { className: 'dim', textContent: 'list() failed: ' + e.message })); return b; }
+    const names = sh.STATES || ['broken', 'patched', 'fixed', 'upgraded'];
+    for (const s of L) {
+      const r = row(el('span', { className: 'k', title: s.note || '', textContent: `${s.icon || ''} ${s.name}: ${s.stateLabel || s.state}` }));
+      names.forEach((nm, i) => r.append(btn(String(nm).slice(0, 4), () => D.ship(s.id, i), s.level === i)));
+      b.append(r);
+    }
+    b.append(row(btn('All broken', () => L.forEach(s => D.ship(s.id, 0))), btn('All upgraded', () => L.forEach(s => D.ship(s.id, names.length - 1)))));
+    if (sh.ready) b.append(el('div', { className: 'dim', textContent: `ready to launch: ${!!sh.ready()}` }));
+    return b;
+  }
+})();
 }
 
 // ===== src/planets/01-verdalis.js =====
@@ -1081,14 +2120,15 @@ SW.planet({
 
   // ---- items. money: currency; part: counts for the ship; icon/col: HUD look
   items: {
+    // desc / bix: what the Backpack says about it, and what Bix thinks
     glims: { name: 'glims', icon: 'star', money: true },
-    crystal: { name: 'crystal', icon: 'gem', col: '#ff9ae6' },
-    berry: { name: 'glowberry', icon: 'berry', col: '#7ff5ff' },
-    scrap: { name: 'Hull plate', part: true },
-    fuel: { name: 'Fuel Cell', part: true },
-    coil: { name: 'Thruster Coil', part: true },
-    chip: { name: 'Nav Chip', part: true },
-    claw: { name: 'Magnet claw', key: true },
+    crystal: { name: 'crystal', icon: 'gem', col: '#ff9ae6', desc: 'A humming crystal from the fields in the south-east. Zib buys them for 8 glims each.', bix: 'It hums in B-flat. Rude.' },
+    berry: { name: 'glowberry', icon: 'berry', col: '#7ff5ff', desc: 'A glowberry. Smells like thunder and candy. Pip wants five of them.', bix: "Don't eat it. Your helmet is closed. I checked." },
+    scrap: { name: 'Hull plate', icon: 'plate', part: true, desc: 'A piece of the ship\'s hull, a little bent from the crash.', bix: "Please hold it gently. That's my elbow." },
+    fuel: { name: 'Fuel Cell', icon: 'fuel', part: true, desc: 'A Fuel Cell from Zib. Only slightly used. By a volcano.', bix: 'Ooh, that tingles. Good tingles.' },
+    coil: { name: 'Thruster Coil', icon: 'coil', part: true, desc: "Pip's humming coil. It hums when it's angry, and it bites.", bix: 'It bit me too. And I am a SHIP.' },
+    chip: { name: 'Nav Chip', icon: 'chip', part: true, desc: 'The Nav Chip. It tells the ship where "away" is.', bix: 'With this I can find Captain Lumen. And the snack aisle.' },
+    claw: { name: 'Magnet claw', icon: 'claw', key: true, desc: 'A giant magnet claw, stamped with a big K. Found next to the wreck.', bix: 'Evidence! I feel like a detective. A crashed one.' },
   },
   hud: ['glims', 'crystal', 'berry'],
   pickups: [
@@ -1107,13 +2147,26 @@ SW.planet({
     ready: 'Hull plates, Fuel Cell, Thruster Coil, Nav Chip... all aboard! Shall we fix me up?',
     // what the ship AI says while installing the parts (the last chip unlocks a memory)
     launchTalk: (s, g) => [
-      { w: g.ai, t: 'Hull: patched. Fuel: full. Coil: bitey. Nav chip: installing...' },
+      { w: g.ai, t: SW.shipSystems.report() + (SW.shipSystems.level('engine') < 2 ? ' Coil: still bitey.' : ' Coil: purring.') },
       { w: g.ai, t: 'Oh. OH. A memory file just unlocked!', f: () => g.memory('verdalis') },
       { w: g.ai, t: 'Launch day, back home. Mission control had picked a pilot for me. Very serious. Very shiny boots.' },
       { w: g.ai, t: "I... changed the name on the form to yours, {name}. I can't remember why yet. But I'm glad I did." },
       { w: g.ai, t: "Captain Lumen's call is still out there, past the rings. Let's go find them." },
     ],
-    launchLine: 'Engines on! Hold on to your helmet!' },
+    launchLine: 'Engines on! Hold on to your helmet!',
+    memory: { title: 'Launch day', text: 'Mission control picked a pilot with very shiny boots. Bix changed the name on the form to yours. Why? That part is still a hole.' } },
+  // ---- ship systems repaired here (see src/engine/ship.js). A patch needs the parts; a proper fix also costs the extras.
+  repairs: {
+    hull: { parts: { scrap: 3 }, fix: { crystal: 2 },
+      patchText: "Three plates and a lot of hope. It whistles. I've named the whistle Gerald.",
+      fixText: 'Crystal-glazed seams! Tough as a Blib grandma. Gerald has moved out.' },
+    engine: { parts: { coil: 1, fuel: 1 }, fix: { berry: 3 },
+      patchText: 'Coil in, Fuel Cell in. It hiccups, but it goes!',
+      fixText: 'Glowberry juice on the coil! It stopped biting and started purring.' },
+    nav: { parts: { chip: 1 }, fix: { glims: 10 },
+      patchText: "Nav Chip in. Every planet is now 'probably to the left'.",
+      fixText: 'Deluxe star maps, ten glims. Yes, even space has subscriptions. Worth it!' },
+  },
 
   // ---- characters
   npcs: [
@@ -1129,15 +2182,15 @@ SW.planet({
   ],
   companion: { id: 'nib', name: 'Nibbles', style: 'fluff', look: { col: '#ff9f43' }, pos: 'nibSpot', mode: 'lost', digs: 8,
     onTouch(s, g, c) {
-      if (s.f.grob === 1) { g.setCompanion('follow'); g.sfx('squeak'); g.toast('Nibbles is following you!'); g.float('Squeak!', '#ffb347', c); }
-      else { g.sfx('squeak'); g.float('Squeak? (a lost fluffball...)', '#ffb347', c); }
+      if (s.f.grob === 1) { g.setCompanion('follow'); g.sfx('squeak'); g.toast('Nibbles is following you!'); g.bubble(c, 'Squeak!'); }
+      else { g.sfx('squeak'); g.bubble(c, 'Squeak? (a lost fluffball...)'); }
     } },
   rival: { id: 'krax', name: 'Krax the Junk King', style: 'junkking', home: { at: 'camp', dx: -140, dy: 160 }, mode: 'sleep', tag: '#c6ff7a',
     chase: { speed: 185, penalty: 5, timeout: 50, caughtText: 'Krax shook {n} glims out of you!',
       safe: [{ at: 'village', r: 260, why: 'blibs' }, { at: 'crash', r: 200, why: 'ship', when: s => s.inv.chip > 0 }],
       onEnd(why, s, g) {
         s.f.chase = false;
-        g.float(why === 'blibs' ? "Bah! Too many Blibs! This isn't over, sky-rat!" : why === 'ship' ? 'Get away from that ship... hff... hff...' : 'Hff... hff... you win... this time!', '#c6ff7a', g.rival);
+        g.bubble(g.rival, why === 'blibs' ? "Bah! Too many Blibs! This isn't over, sky-rat!" : why === 'ship' ? 'Get away from that ship... hff... hff...' : 'Hff... hff... you win... this time!', '#eaffd0');
         g.toast(why === 'blibs' ? 'The Blibs chased Krax away!' : 'Krax gave up the chase!'); g.sfx('quest');
       } } },
   patrols: [{ around: 'camp', r: 95, speed: .85, a: 0, cone: 105, spread: .42 }, { around: 'camp', r: 160, speed: -.55, a: 2.5, cone: 105, spread: .42 }],
@@ -1254,6 +2307,32 @@ SW.planet({
     s.f.grob === 2 && ["Optional: Grob's old garden", !!s.f.open_g_garden],
     s.f.beaconOff && ['Optional: talk to Krax', !!s.f.kraxFriend],
   ],
+  // Journal entries unlock when `when` turns true. kind 'lumen' = the legend, anything else = clues & notes.
+  // s.f.saw_<id> is set by the engine once you have talked to or examined that thing.
+  journal: [
+    { id: 'j_call', kind: 'lumen', by: 'bix', title: 'The distress call', text: 'Captain Lumen, "the greatest hero in the galaxy", sent a distress call. We followed it. Then something grabbed us.', when: s => !!s.f.introDone },
+    { id: 'j_moru', kind: 'lumen', by: 'moru', title: 'Moru remembers', text: 'Lumen was three meters tall, sang to the mushrooms and wrestled a moon. Or a melon.', when: s => !!s.f.metMoru },
+    { id: 'j_zib', kind: 'lumen', by: 'zib', title: 'Zib keeps a tab', text: 'Lumen still owes Zib forty glims.', when: s => !!s.f.zib },
+    { id: 'j_tika', kind: 'lumen', by: 'tika', title: 'Tika knows best', text: 'Lumen is a FISH. A big shiny one. Everybody knows that.', when: s => !!s.f.saw_tika },
+    { id: 'j_grob', kind: 'lumen', by: 'grob', title: 'Grob has doubts', text: 'Nobody has ever met Lumen, if you ask Grob.', when: s => !!s.f.lumen_grob },
+    { id: 'j_krax', kind: 'lumen', by: 'krax', title: 'Krax borrowed it', text: 'Krax never met Lumen either. The call comes from far out past the rings. He just copied it.', when: s => !!s.f.lumen_krax },
+    { id: 'j_claw', kind: 'clue', by: 'bix', title: 'A magnet claw', text: 'Found by the wreck, stamped with a K. We did not just crash. Something pulled us down.', when: s => !!s.f.claw },
+    { id: 'j_krax0', kind: 'clue', by: 'moru', title: 'Krax the Junk King', text: 'Since Krax built his camp in the crystal fields, ships keep falling. He strips them for scrap.', when: s => !!s.f.metMoru },
+    { id: 'j_sat', kind: 'clue', by: 'bix', title: 'The old wreck', text: 'An old Star Post satellite with the same round dents as us. Krax has done this before.', when: s => !!s.f.saw_satellite },
+    { id: 'j_gate', kind: 'clue', by: 'pip', title: 'Blib gates', text: 'They open when something heavy sits on their stone plate.', when: s => !!s.f.pip },
+    { id: 'j_drones', kind: 'clue', by: 'grob', title: "Krax's drones", text: 'Drones zap anyone in their lights. Slip past behind them, hide in tall grass or behind crates.', when: s => !!s.f.boots },
+    { id: 'j_note', kind: 'clue', by: 'bix', title: "Krax's note", text: 'Never start with BLUE. PINK goes right after YELLOW. Wrong order = ZAP.', when: s => !!s.f.read_note },
+    { id: 'j_beacon', kind: 'clue', by: 'bix', title: 'The beacon was a copy', text: "The Grabber Beacon copied Lumen's call to lure ships here. The real call is still out there.", when: s => !!s.f.beaconOff },
+  ],
+  // Short lines the locals say in a speech bubble when you walk past
+  barks: {
+    moru: ['Welcome, sky-visitor.', 'Mind the spotty mushrooms.', 'Patience grows the best berries.'],
+    zib: ['Shiny stuff! Get your shiny stuff!', 'Crystals? I buy crystals!', 'Psst. Fuel Cells. Barely volcanic.'],
+    pip: ['Hello, bubble-head!', 'Glowberries! Glowberries!'],
+    grob: ['Hrmph.', "Fish aren't biting. Hrmph."],
+    tika: ['Bubble-head!', 'Can I try your helmet?', 'Can you fly? Show me!'],
+    bo: ['Luck or trouble?', 'Hi, hero!', 'I can hop too! Look! ...Almost.'],
+  },
   talk: {
     moru(s, g) {
       if (!s.f.metMoru) return [
@@ -1302,10 +2381,11 @@ SW.planet({
         "And... Nibbles won't stop staring at you. Take him along. He sniffs out buried glims. Bring him back someday. Hrmph.",
         "If he likes you, ask him to SIT on a stone plate. He used to open my old garden gate that way. Lost my tackle box in there.",
         { w: g.ai, t: "Nibbles joined us! He'll dig up treasure when you walk near it. I'll try not to be jealous." }];
-      return [pick(["Did Nibbles bite you today? Then he's happy.", "Captain Lumen? Never met 'em. Nobody has, if you ask me. Hrmph.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
+      if (!s.f.lumen_grob) { s.f.lumen_grob = true; return ["Captain Lumen? Never met 'em. Nobody has, if you ask me. Hrmph."]; }
+      return [pick(["Did Nibbles bite you today? Then he's happy.", "Hrmph. Krax's beacon hums all night. Someone should switch it off. Someone like you."])];
     },
     zib(s, g) { const n = g.npc('zib'), hi = s.f.zib ? 'Back again! What will it be?' : (s.f.zib = true, "Zib's Shiny Stuff! I buy crystals, 8 glims each. I sell useful things. Mostly useful. And if you see Captain Lumen, tell them they still owe me forty glims!"); return g.shop(n, hi); },
-    tika: s => [pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', 'Captain Lumen? Lumen is a FISH. A big shiny one. Everybody knows that.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
+    tika: s => [!s.f.saw_tika ? 'Captain Lumen? Lumen is a FISH. A big shiny one. Everybody knows that.' : pick(['Are you from the sky? Can you fly? Can I touch your bubble head?', 'Zib once sold me a rock. It was a normal rock.', 'Captain Lumen? Lumen is a FISH. A big shiny one. Everybody knows that.', s.f.beaconOff ? "You beat Krax! You're my hero now. Sorry, Bo." : "Krax has drones that see with lights. Lights can't see behind them, silly drones!"])],
     bo: () => [pick(['Moru says sky-visitors bring luck or trouble. Which one are you?', "When I grow up I'll be a hero too! Or a mushroom.", "Krax's beacon has three buttons. He forgets the order all the time, so he writes it down!", "Krax hides behind crates when he plays hide and seek with his drones. He always wins.", 'Launch pads hop you between places! The old Blibs built them. We forgot how. Oops.'])],
     krax(s, g) {
       if (g.rival.mode === 'sleep') return [{ w: g.ai, t: 'Krax is snoring on a pile of stolen ship parts. Let us NOT wake him.' }];
@@ -1313,13 +2393,13 @@ SW.planet({
       if (!s.f.beaconOff || s.f.kraxTalk) return [pick(['Bah. Go away, sky-rat. My next beacon will be BIGGER.', "This isn't over! ...Is that a Fuel Cell? Can I have it? No? Hmph."])];
       return ['YOU! You switched off my beacon! Do you know how lonely... I mean, how much JUNK I lose every day?!',
         { t: 'Hmph?', o: [
-          { t: 'Why do you grab ships, Krax?', tone: 'kind', f: () => { s.f.kraxTalk = true; return [
+          { t: 'Why do you grab ships, Krax?', tone: 'kind', f: () => { s.f.kraxTalk = s.f.lumen_krax = true; return [
             '...Because nobody visits the Junk King. A ship falls, I get company. For a minute. Then they fix it and leave.',
             { w: g.ai, t: 'And the distress call? Captain Lumen?' },
             "Never met any Lumen. The call just came from out past the rings. I... borrowed it. It's a good call. Very sad. Ships love it.",
             { t: '...Do you think the Blibs would let me visit? If I gave their stuff back?', o: [
-              { t: 'Give it back and say sorry. They will.', tone: 'kind', f: () => { s.f.kraxFriend = true; g.give('glims', 10); g.rep(2, 'befriended Krax'); return ['...Fine. FINE. I will bring back the spoons.', "Here, ten glims. For the... beacon thing. Don't make it weird."]; } },
-              { t: 'Maybe start with a bath.', tone: 'cheeky', f: () => { s.f.kraxFriend = true; g.rep(1, 'befriended Krax'); return ['A BATH?! ...Hrmph. Maybe a small one.', "Fine. I'll go say sorry to the Blibs. Clean-ish."]; } }] }]; } },
+              { t: 'Give it back and say sorry. They will.', tone: 'kind', f: () => { s.f.kraxFriend = true; g.saga('kraxFriend', true); g.give('glims', 10); g.rep(2, 'befriended Krax'); return ['...Fine. FINE. I will bring back the spoons.', "Here, ten glims. For the... beacon thing. Don't make it weird."]; } },
+              { t: 'Maybe start with a bath.', tone: 'cheeky', f: () => { s.f.kraxFriend = true; g.saga('kraxFriend', true); g.rep(1, 'befriended Krax'); return ['A BATH?! ...Hrmph. Maybe a small one.', "Fine. I'll go say sorry to the Blibs. Clean-ish."]; } }] }]; } },
           { t: 'Your beacon was junk, Junk King.', tone: 'cheeky', f: () => { s.f.kraxTalk = true; return ['JUNK?! It was ARTISANAL junk!', 'Hmph. Come back when you want to hear about it. I might tell you. Might not.']; } }] }];
     },
     totem: () => ['The Blib totem. Three Blibs stacked up: the forest one points north-east, the crystal one south-east, the lake one north-west.', 'Somebody has carved "KRAX GO HOME" on the back.'],
@@ -1347,14 +2427,15 @@ let T = 0, ST = 0, LT = 0, ET = 0, shake = 0, isTouch = false;
 let S = null;            // progress on the current planet (saved per planet)
 let profile = null;      // carries over between planets: gadgets, reputation, finished planets
 let moveT = null, pend = null, near = null, hintT = 0, hintCD = 0, idleT = 0;
-const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true, dx: 1, dy: 0, z: 0, inv: 0, hop: null };
+const pl = { x: 0, y: 0, face: 1, walk: 0, moving: false, hidden: true, dx: 1, dy: 0, z: 0, inv: 0, hop: null, vx: 0, vy: 0, thinT: 0, safe: null };
+const THIN_TIME = 1.4; // seconds you can stay on thin ice before it gives way (floes and snow reset it)
 const cam = { x: 0, y: 0 };
 const parts = [], floats = [];
 
 // ---------------------------------------------------------------- saves
 const PROFILE_KEY = 'spacewanderer.profile', planetKey = id => 'spacewanderer.planet.' + id;
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
-function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [] }, store.get(PROFILE_KEY) || {}); SELF.name = (ASK_NAME && profile.name) || 'You'; }
+function loadProfile() { profile = Object.assign({ name: '', gadgets: [], repBy: {}, done: {}, tone: {}, memories: [], saga: {} }, store.get(PROFILE_KEY) || {}); SELF.name = (ASK_NAME && profile.name) || 'You'; }
 const saveProfile = () => store.set(PROFILE_KEY, profile);
 const RANKS = [[0, 'Space Wanderer'], [3, 'Friend of the Locals'], [6, 'Local Hero'], [12, 'Hero of Two Worlds'], [20, 'Galactic Hero']];
 const totalRep = () => Object.values(profile.repBy).reduce((a, b) => a + b, 0) + (G.state === 'end' ? 0 : 0);
@@ -1388,6 +2469,10 @@ const game = {
   tone: k => (profile.tone || {})[k] || 0,                 // how many kind / cheeky answers so far
   memory(id) { if (!profile.memories.includes(id)) { profile.memories.push(id); saveProfile(); snd('quest'); toast(`${AI.name} remembered something!`); } },
   remembers: id => profile.memories.includes(id),
+  // Series flags that follow you to later planets (a befriended rival, a promise...). saga(k) reads, saga(k, v) writes.
+  saga(k, v) { profile.saga = profile.saga || {}; if (v === undefined) return profile.saga[k]; profile.saga[k] = v; saveProfile(); return v; },
+  totalRep: () => totalRep(),
+  melt: o => melt(o), frozen: o => isFrozen(o),
   give(k, n = 1) {
     S.inv[k] = (S.inv[k] || 0) + n; const it = W.P.items[k] || { name: k };
     if (it.money) { snd('coin'); floatText(`+${n} ✦`, '#ffd84d'); }
@@ -1413,6 +2498,7 @@ const game = {
   rep(n, why) { S.rep = (S.rep || 0) + n; if (why) floatText(`${n > 0 ? '+' : ''}${n} reputation: ${why}`, '#ff9ae6', pl.x, pl.y - 110); },
   missing() { const m = []; for (const [k, n] of Object.entries(W.P.ship.parts)) { const have = S.inv[k] || 0, it = W.P.items[k]; if (have < n) m.push(n - have > 1 ? `${n - have} ${it.name.toLowerCase()}s` : `a ${it.name}`); } return m; },
   inside: (o = pl) => insideChasm(o.x, o.y),
+  bubble: (o, t, col) => o === pl || o === AI ? bixBubble(t) : bubble(o, t, { col }),  // speech bubble over someone (pass g.ai for Bix)
   shop,
 };
 
@@ -1446,7 +2532,7 @@ function goal() { return W.P.goals(S, game) || { t: '', o: null }; }
 function startPlanet(P, fresh) {
   G.P = P; buildWorld(P);
   S = { inv: {}, f: {}, ch: 0, t: 0, rep: 0 }; for (const k in P.items) S.inv[k] = 0;
-  pl.hidden = true; pl.hop = null; pl.inv = 0; dlg = null; moveT = pend = null; parts.length = floats.length = toasts.length = 0; showMap = false; logOpen = null;
+  pl.hidden = true; pl.hop = null; pl.inv = 0; pl.vx = pl.vy = pl.thinT = 0; pl.safe = null; dlg = null; moveT = pend = null; parts.length = floats.length = toasts.length = bubbles.length = 0; book = null; stickReset(); logOpen = null;
   if (!fresh && loadPlanet(P)) { G.state = 'play'; pl.hidden = false; toast(`Welcome back, ${heroName()}!`); cam.x = pl.x; cam.y = pl.y; return; }
   store.del(planetKey(P.id));
   G.state = 'intro'; ST = 0;
@@ -1462,6 +2548,7 @@ function startLaunch() {
 }
 function finishPlanet() {
   G.state = 'end'; ET = 0;
+  SW.shipSystems && SW.shipSystems.commit(); // [ship hook] keep this planet's repairs
   const P = W.P; profile.repBy[P.id] = Math.max(profile.repBy[P.id] || 0, S.rep || 0);
   profile.done[P.id] = { time: Math.round(S.t), best: Math.min(S.t, (profile.done[P.id] || {}).best || 1e9) }; saveProfile();
 }
@@ -1491,50 +2578,68 @@ function onKey(k) {
     return;
   }
   if (G.state !== 'play') return;
+  if (book) return bookKey(k);
+  const tab = BOOK.find(b => b.key === k || (k === 'i' && b.id === 'backpack'));
+  if (tab) return openBook(tab.id);
+  if (k === 'tab') return openBook();
   const gd = ownedGadgets().find(g => g.key === k);
   if (gd && !(near && k === ' ' && dist(pl.x, pl.y, near.x, near.y) < 60)) return gd.use();
   if ((k === 'e' || k === ' ' || k === 'enter') && near) interact(near);
-  if (k === 'm' || k === 'tab') showMap = !showMap;
   if (k === 'q') logOpen = !logOpen;
   if (k === 'h') askHint();
   if (k === 'g') toggleAssist();
-  if (k === 'escape') showMap = false;
 }
 cv.addEventListener('pointerdown', e => {
   initAudio(); if (e.pointerType === 'touch') isTouch = true;
   const sx = e.clientX, sy = e.clientY;
+  if (book) for (const a of scrollAreas) if (sx >= a.x && sx <= a.x + a.w + 12 && sy >= a.y && sy <= a.y + a.h) bookDrag = { id: e.pointerId, y: sy, sk: a.sk };
   for (const r of uiRects) if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return r.f();
   if (G.state === 'title') return beginGame(false);
   if (G.state === 'name') { nameIn.focus(); return; }
   if (G.state === 'end') { if (ET > 1.5) endContinue(); return; }
   if (dlg) return dlgAdvance();
   if (G.state !== 'play') return;
-  if (showMap) { showMap = false; return; }
+  if (book) return closeBook(); // a tap outside the book closes it
+  if (e.pointerType === 'touch') { stickDown(e.pointerId, sx, sy); return; } // drag = stick, tap = walk/use (on release)
+  worldTap(sx, sy);
+});
+addEventListener('pointermove', e => { if (bookDrag && bookDrag.id === e.pointerId) { bookScroll[bookDrag.sk] = (bookScroll[bookDrag.sk] || 0) - (e.clientY - bookDrag.y); bookDrag.y = e.clientY; } else stickMove(e.pointerId, e.clientX, e.clientY); });
+addEventListener('pointerup', e => { bookDrag = null; if (G.state === 'play' && !dlg && !book) stickUp(e.pointerId); else stickReset(); });
+addEventListener('pointercancel', stickReset);
+cv.addEventListener('wheel', e => { for (const a of scrollAreas) if (e.clientX >= a.x && e.clientX <= a.x + a.w + 12 && e.clientY >= a.y && e.clientY <= a.y + a.h) bookScroll[a.sk] = (bookScroll[a.sk] || 0) + e.deltaY; }, { passive: true });
+// A tap or click on the world: walk there, or walk to the thing and use it.
+function worldTap(sx, sy) {
   const wx = (sx - VW / 2) / ZOOM + cam.x, wy = (sy - VH / 2) / ZOOM + cam.y;
   let hit = null;
   for (const o of interactables()) if (dist(wx, wy, o.x, o.y - 30) < (o.kind === 'ship' ? 90 : 45)) hit = o;
   if (hit) { if (near === hit) { interact(hit); return; } pend = hit; moveT = { x: hit.x, y: hit.y + 30 }; }
   else { pend = null; moveT = { x: wx, y: wy }; }
-});
+}
 function endContinue() { const i = planetIndex(); if (SW.planets[i + 1]) startPlanet(SW.planets[i + 1], true); else toTitle(); }
 
 // ---------------------------------------------------------------- interaction
 function interactables() {
   const L = [...W.npcs, ...W.props.filter(o => { const k = kindOf(o); return !(k && (k.passive || (k.canInteract && !k.canInteract(o)))); }), W.ship];
-  if (W.rival && W.rival.mode !== 'chase') L.push(W.rival); return L;
+  if (W.rival && W.rival.mode !== 'chase') L.push(W.rival);
+  if (W.companion && isFrozen(W.companion)) L.push(W.companion); // a frozen friend can be melted with E
+  return L;
 }
 const VERBS = { npc: 'Talk', rival: 'Talk', ship: 'Check', note: 'Read', switch: 'Press', chest: 'Open' };
-const verbOf = o => o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 'Examine';
+const verbOf = o => isFrozen(o) ? (hasGadget('heatlamp') ? 'Melt' : 'Look') : o.verb || (kindOf(o) && kindOf(o).verb) || VERBS[o.kind] || 'Examine';
 // Optional help: a hint ping (cooldown) shows the way for a few seconds; "assist" keeps the arrow on.
 function askHint() {
   if (hintCD > 0) { floatText(`Antenna recharging... ${Math.ceil(hintCD)}s`, '#bfe3ff'); return; }
   hintT = 7; hintCD = 20; snd('blip'); tone(880, .3, 'sine', .1, 1320);
-  const g = goal(); floatText(`${AI.name}: ${g.dir || 'Ping! Follow the arrow.'}`, '#7ff5ff');
+  const g = goal(); bixBubble(g.dir || 'Ping! Follow the arrow.');
   if (W.companion && W.companion.mode === 'pal') W.companion.lead = 3;
 }
 function toggleAssist() { profile.assist = !profile.assist; saveProfile(); toast(profile.assist ? 'Assist: arrow always on' : 'Assist off: explore! (H for a hint)'); }
-function interact(o) {
+// Remembers what you have talked to or looked at: S.f.saw_<id> (the journal and the map use it).
+// It is set after the talk script runs, so a script can check !s.f.saw_<id> for a first meeting.
+function interact(o) { stickReset(); useThing(o); if (o.id) S.f['saw_' + o.id] = true; }
+function useThing(o) {
   const P = W.P;
+  if (isFrozen(o)) return frozenTouch(o);
   if (o.kind === 'ship') return say(AI, shipTalk());
   if (kindOf(o) && kindOf(o).interact) return kindOf(o).interact(o);
   if (o.kind === 'switch') return pressSwitch(o);
@@ -1544,6 +2649,7 @@ function interact(o) {
   say(o.kind === 'npc' || o.kind === 'rival' ? o : AI, pages); // things are described by the ship AI
 }
 function shipTalk() {
+  if (SW.shipSystems && W.P.repairs) return SW.shipSystems.talk(); // [ship hook] systems board, repairs, launch (src/engine/ship.js)
   const m = game.missing();
   if (m.length) return [{ w: AI, t: `Diagnostics: still missing ${listify(m)}. I'd fetch them myself, but... no legs.` }];
   const block = W.P.ship.canLaunch && W.P.ship.canLaunch(S, game); if (block) return [{ w: AI, t: block }];
@@ -1569,7 +2675,7 @@ function update(dt) {
   for (const f of floats) { f.life -= dt; f.y -= 30 * dt; } while (floats.length && floats[0].life <= 0) floats.shift();
   for (const t of toasts) t.life -= dt; while (toasts.length && toasts[0].life <= 0) toasts.shift();
   shake = Math.max(0, shake - dt * 30); chapT = Math.max(0, chapT - dt);
-  updateDialog(dt);
+  updateDialog(dt); updateUI(dt);
   if (!W) { if (G.state === 'end') ET += dt; return; }
   if (W.ship.wreck && W.ship.landed) { // smoke from the wreck
     W.smokeT = (W.smokeT || 0) - dt;
@@ -1577,7 +2683,7 @@ function update(dt) {
     if (Math.random() < .03) burst(W.ship.x + R(-40, 40), W.ship.y - R(20, 50), '#ffd84d', 4, 100);
   }
   if (G.state === 'intro') updateIntro(dt);
-  else if (G.state === 'play') updatePlay(dt);
+  else if (G.state === 'play') { if (!book) updatePlay(dt); } // the book pauses the world
   else if (G.state === 'launch') updateLaunch(dt);
   else if (G.state === 'end') ET += dt;
 }
@@ -1615,29 +2721,43 @@ function updatePlay(dt) {
   const c = chapterNow(); if (c !== S.ch) { S.ch = c; chapT = 3.5; snd('quest'); }
   // ---- player movement
   let ix = 0, iy = 0;
-  if (!dlg && !showMap && !pl.hop) {
+  if (!dlg && !pl.hop) {
     ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
     iy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
+    if (stick.on) { ix = stick.x; iy = stick.y; }
     if (ix || iy) moveT = pend = null;
     else if (moveT) {
       const dx = moveT.x - pl.x, dy = moveT.y - pl.y, d = Math.hypot(dx, dy);
-      if (d < 8 || (pend && dist(pl.x, pl.y, pend.x, pend.y) < (pend.kind === 'ship' ? 130 : 70))) { moveT = null; if (pend) { interact(pend); pend = null; } }
+      if (d < (iceAt(pl.x, pl.y) === 'ice' ? 40 : 8) || (pend && dist(pl.x, pl.y, pend.x, pend.y) < (pend.kind === 'ship' ? 130 : 70))) { moveT = null; if (pend) { interact(pend); pend = null; } }
       else { ix = dx / d; iy = dy / d; }
     }
   }
   const l = Math.hypot(ix, iy);
   pl.moving = l > 0 && !pl.hop; idleT = pl.moving || dlg ? 0 : idleT + dt;
-  if (pl.hop) SW.gadgets.hopboots.update(dt);
-  else if (l) {
-    const ox = pl.x, oy = pl.y; pl.dx = ix / l; pl.dy = iy / l;
-    const run = keys.shift || (moveT && Math.hypot(moveT.x - pl.x, moveT.y - pl.y) > 380), sp = run ? 340 : 240; pl.running = run;
-    pushCrates(dt);
-    pl.x += pl.dx * sp * dt; pl.y += pl.dy * sp * dt; collide(pl, 16);
-    if (Math.abs(ix) > .2) pl.face = ix > 0 ? 1 : -1;
-    pl.walk += dt * (run ? 15 : 11);
-    if (moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) { for (const gd of ownedGadgets()) gd.onBlocked && gd.onBlocked(); moveT = null; }
-    if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: '#e9d6a6', type: 'dust', g: 0 });
+  const wasHop = !!pl.hop;
+  if (pl.hop) { SW.gadgets.hopboots.update(dt); pl.vx = pl.vy = 0; }
+  else {
+    const ox = pl.x, oy = pl.y, slip = iceAt(pl.x, pl.y) === 'ice';
+    let tx = 0, ty = 0;
+    if (l) {
+      pl.dx = ix / l; pl.dy = iy / l;
+      const run = keys.shift || (stick.on && l > .85) || (moveT && Math.hypot(moveT.x - pl.x, moveT.y - pl.y) > 380), sp = run ? 340 : 240; pl.running = run;
+      tx = pl.dx * sp; ty = pl.dy * sp;
+    }
+    // on slippery ice you speed up and slow down gently, and keep gliding; everywhere else you stop at once
+    if (dlg) pl.vx = pl.vy = 0;
+    else if (slip) { const k = 1 - Math.exp(-(l ? 1.7 : .45) * dt); pl.vx += (tx - pl.vx) * k; pl.vy += (ty - pl.vy) * k; } else { pl.vx = tx; pl.vy = ty; }
+    if (pl.vx || pl.vy) {
+      if (l) pushCrates(dt);
+      pl.x += pl.vx * dt; pl.y += pl.vy * dt; collide(pl, 16);
+      if (slip) { pl.vx = (pl.x - ox) / dt; pl.vy = (pl.y - oy) / dt; if (!l && Math.hypot(pl.vx, pl.vy) < 12) pl.vx = pl.vy = 0; }
+      if (Math.abs(pl.vx) > 20 && (l ? Math.abs(ix) > .2 : true)) pl.face = pl.vx > 0 ? 1 : -1;
+      if (l) pl.walk += dt * (pl.running ? 15 : 11);
+      if (l && moveT && Math.hypot(pl.x - ox, pl.y - oy) < 240 * dt * .2) { for (const gd of ownedGadgets()) gd.onBlocked && gd.onBlocked(); moveT = null; }
+      if (Math.random() < dt * 8) parts.push({ x: pl.x + R(-6, 6), y: pl.y, vx: R(-10, 10), vy: -8, life: .5, max: .5, r: 4, c: slip ? '#ffffff' : (P.dust || '#e9d6a6'), type: 'dust', g: 0 });
+    }
   }
+  updateThinIce(dt, wasHop && !pl.hop);
   // ---- pickups
   for (const i of W.items) {
     if (i.taken || i.n <= 0 || dist(pl.x, pl.y, i.x, i.y) > (i.stays ? 46 : 36)) continue;
@@ -1647,7 +2767,7 @@ function updatePlay(dt) {
     i.onPick && i.onPick(S, game, i);
   }
   // ---- chests that open when the story says so
-  for (const o of W.props) if (o.kind === 'chest' && o.opens(S) && !S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 50) { S.f['got_' + o.id] = true; game.give(o.gives); }
+  for (const o of W.props) if (o.kind === 'chest' && o.opens(S) && !S.f['got_' + o.id] && dist(pl.x, pl.y, o.x, o.y) < 50) { S.f['got_' + o.id] = true; game.give(o.gives); o.onOpen && o.onOpen(S, game); }
   updateCompanion(dt); updatePatrols(dt); updateRival(dt);
   // ---- wandering locals
   for (const n of W.npcs) {
@@ -1662,16 +2782,35 @@ function updatePlay(dt) {
   if (!pl.hop) for (const o of interactables()) { const d = dist(pl.x, pl.y, o.x, o.y), r = o.kind === 'ship' ? 135 : o.reach || (o.kind === 'switch' ? 42 : 72); if (d < r && d < bd) { bd = d; near = o; } }
   camFollow(dt, pl.x, pl.y - 30);
 }
+// Thin ice: it cracks while you stand on it (hops land with a thud). Too long and you fall through:
+// back to the last safe spot, shivering, minus a couple of glims. Never a dead end.
+function updateThinIce(dt, landed) {
+  for (const h of W.holes) h.t -= dt; while (W.holes.length && W.holes[0].t <= 0) W.holes.shift();
+  if (pl.hop || pl.hidden) return;
+  const thin = iceAt(pl.x, pl.y) === 'thin' && !dlg;
+  if (!thin) { pl.thinT = 0; if (!iceAt(pl.x, pl.y) || !pl.safe) pl.safe = { x: pl.x, y: pl.y }; return; }
+  const before = pl.thinT; pl.thinT += dt + (landed ? .5 : 0);
+  if (landed) floatText(pick(['Thud!', 'Crrrack...']), '#bfe3ff');
+  if ((before / .35 | 0) !== (pl.thinT / .35 | 0)) { snd('crack'); shake = Math.max(shake, 2); }
+  if (pl.thinT < THIN_TIME) return;
+  const P = W.P, lost = Math.min(P.thinPenalty ?? 2, S.inv.glims || 0);
+  W.holes.push({ x: pl.x, y: pl.y, t: 4 }); snd('splash'); puff(pl.x, pl.y, '#7fd8f0', 18, 'dust', 160, 10); shake = 12;
+  S.inv.glims = (S.inv.glims || 0) - lost;
+  const b = pl.safe || at(P.ship.pos); pl.x = b.x; pl.y = b.y; pl.vx = pl.vy = 0; pl.thinT = 0; pl.inv = 1.2; moveT = pend = null; collide(pl, 16);
+  floatText(lost ? `SPLOSH! Brrr... -${lost} glims` : 'SPLOSH! Brrr...', '#7ff5ff');
+  P.onFall && P.onFall(S, game);
+}
 function updateCompanion(dt) {
   const c = W.companion; if (!c) return;
   c.mode = c.mode || 'lost'; c.moving = false; c.squeak = (c.squeak || 0) - dt;
+  if (isFrozen(c)) return;
   const dn = dist(pl.x, pl.y, c.x, c.y);
   if (c.mode === 'lost' && dn < 55 && c.squeak < 0) { c.squeak = 2; W.P.companion.onTouch(S, game, c); }
   let tx = null, ty = null, sp = 280;
   if ((c.mode === 'follow' || c.mode === 'pal') && dn > 60) { tx = pl.x - pl.face * 40; ty = pl.y + 10; }
   // when you stand around for a while, the companion runs a little way toward the goal
   if (c.mode === 'pal' && idleT > 9 && !c.sit) { c.lead = 3; idleT = -6; }
-  if (c.lead > 0) { c.lead -= dt; const g = goal(); if (g.o) { const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy) || 1, k = Math.min(200, d); tx = pl.x + dx / d * k; ty = pl.y + dy / d * k; if (!c.said) { c.said = 1; floatText(c.leadText || 'This way!', c.look.col, c.x, c.y - 45); snd('squeak'); } } } else c.said = 0;
+  if (c.lead > 0) { c.lead -= dt; const g = goal(); if (g.o) { const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy) || 1, k = Math.min(200, d); tx = pl.x + dx / d * k; ty = pl.y + dy / d * k; if (!c.said) { c.said = 1; bubble(c, c.leadText || 'This way!'); snd('squeak'); } } } else c.said = 0;
   if (c.mode === 'home') { const h = at(c.home); tx = h.x; ty = h.y; }
   if (c.mode === 'pal') {
     if (c.sit) { tx = c.sit.x; ty = c.sit.y; sp = 220; }
@@ -1679,7 +2818,7 @@ function updateCompanion(dt) {
     if (c.digs && !c.sit && !(c.lead > 0)) {
       const spot = W.digs.find(d => d.st === 0 && dist(d.x, d.y, c.x, c.y) < 200 && dist(d.x, d.y, pl.x, pl.y) < 260) || W.digs.find(d => d.st === 1);
       if (spot) {
-        if (spot.st === 0) { spot.st = 1; spot.t = 0; snd('squeak'); floatText(c.sniff || 'Sniff sniff!', c.look.col, c.x, c.y - 45); }
+        if (spot.st === 0) { spot.st = 1; spot.t = 0; snd('squeak'); bubble(c, c.sniff || 'Sniff sniff!'); }
         if (dist(c.x, c.y, spot.x, spot.y) > 8) { tx = spot.x; ty = spot.y; sp = 200; }
         else { tx = null; spot.t += dt; c.moving = true; if (Math.random() < dt * 20) puff(spot.x, spot.y, '#c29c68', 1, 'dust', 80, 5); if (spot.t > 1.2) { spot.st = 2; snd('pick'); burst(spot.x, spot.y - 10, '#ffd84d', 12); } }
       }
@@ -1745,9 +2884,9 @@ function updateLaunch(dt) {
   const r = W.rival, E = W.P.ending;
   if (r && r.cameo) { // the rival's last desperate grab
     if (LT > 1) r.moving = !stepToward(r, sh.x + 120, sh.y + 50, 260, dt);
-    if (LT > 1.2 && !r.yell) { r.yell = 1; floatText((typeof E.rivalShout === 'function' ? E.rivalShout(S) : E.rivalShout) || 'STOP!', '#c6ff7a', r.x - 200, r.y - 110); }
+    if (LT > 1.2 && !r.yell) { r.yell = 1; bubble(r, (typeof E.rivalShout === 'function' ? E.rivalShout(S) : E.rivalShout) || 'STOP!', { col: '#eaffd0' }); }
     r.z = LT > 3.9 && LT < 4.7 ? Math.sin((LT - 3.9) / .8 * Math.PI) * 90 : 0; if (LT > 3.9) r.face = -1;
-    if (LT > 4.7 && r.yell === 1) { r.yell = 2; floatText((typeof E.rivalMiss === 'function' ? E.rivalMiss(S) : E.rivalMiss) || 'NOOOO!', '#c6ff7a', r.x, r.y - 120); }
+    if (LT > 4.7 && r.yell === 1) { r.yell = 2; bubble(r, (typeof E.rivalMiss === 'function' ? E.rivalMiss(S) : E.rivalMiss) || 'NOOOO!', { col: '#eaffd0' }); }
   }
   camFollow(dt, sh.x, sh.y - sh.alt * .9 - 40, 5, false);
   if (LT > 8.5) finishPlanet();
@@ -1809,7 +2948,7 @@ function drawWorld() {
   if (!pl.hidden) L.push(pl);
   L.push(W.ship);
   L.sort((a, b) => a.y - b.y);
-  for (const o of L) { ctx.strokeStyle = OL; ctx.lineWidth = 3; drawEntity(o); }
+  for (const o of L) { ctx.strokeStyle = OL; ctx.lineWidth = 3; drawEntity(o); if (o !== pl && o.kind !== 'iceblock' && o.kind !== 'decor' && isFrozen(o)) drawFrozen(o); }
   // ambient: butterflies flutter around and flee from you
   for (const amb of P.ambient || []) {
     if (amb.type !== 'butterflies') continue;
@@ -1840,11 +2979,12 @@ function drawWorld() {
       tag(label, o.x, o.y - (o.tagY || (o.kind === 'ship' ? 95 : o.look && o.look.kid ? 62 : o.kind === 'npc' ? 80 : o.kind === 'rival' ? 125 : 55)), near === o);
     }
     const g = goal();
-    if (g.o && !showMap && (profile.assist || hintT > 0)) { // objective arrow: only with assist on or after a hint ping
+    if (g.o && (profile.assist || hintT > 0)) { // objective arrow: only with assist on or after a hint ping
       const dx = g.o.x - pl.x, dy = g.o.y - pl.y, d = Math.hypot(dx, dy);
       if (d > 150) { const a = Math.atan2(dy, dx), pr = 58 + Math.sin(T * 5) * 5; ctx.save(); ctx.translate(pl.x + Math.cos(a) * pr, pl.y - 30 + Math.sin(a) * pr); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); fs('#ffd84d'); ctx.restore(); }
     }
   }
+  drawBubbles();
   for (const f of floats) { ctx.globalAlpha = clamp(f.life, 0, 1); outlined(f.t, f.x, f.y, 17, f.c, 'center'); }
   ctx.globalAlpha = 1;
   uiT();
@@ -1941,7 +3081,8 @@ function draw() {
   if (G.state === 'end') return drawEnd();
   if (G.state === 'name') return drawName();
   drawWorld();
-  if (G.state === 'play' || (G.state === 'intro' && dlg)) drawHUD();
+  if (book && G.state === 'play') { drawBook(); drawToasts(VH - 44); }
+  else if (G.state === 'play' || (G.state === 'intro' && dlg)) drawHUD();
   if (dlg) drawDialog();
 }
 loadProfile();

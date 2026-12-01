@@ -80,5 +80,8 @@ const SFX = {
   zap: () => { tone(220, .15, 'square', .05, 160); noise(.4, .4, 2500); },
   hop: () => tone(300, .25, 'sine', .15, 900),
   land: () => tone(160, .1, 'sine', .15),
+  melt: () => { noise(.6, .25, 3000); tone(600, .4, 'sine', .08, 1200); },
+  crack: () => { noise(.12, .35, 4000); tone(1400, .05, 'square', .03, 700); },
+  splash: () => { noise(.8, .5, 900); tone(500, .3, 'sine', .12, 120); },
 };
 const snd = k => SFX[k] && SFX[k]();
